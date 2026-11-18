@@ -5,6 +5,11 @@
 
 A floating, always-on-top **desktop overlay** showing the live status of every Claude Code terminal across all your machines (Windows + Mac on the same LAN). It sits in the corner of your primary display at 60% opacity, over the top of whatever you're doing, with **one light per terminal**:
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="Multi-Claude HUD overlay: one status light per Claude Code terminal, pinned top-right" width="300">
+</p>
+
+
 - 🟢 **green** — actively working
 - 🟡 **yellow** — waiting on an answer from you (a prompt/permission)
 - 🔴 **red** — idle / finished with no questions
