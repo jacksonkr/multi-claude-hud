@@ -469,16 +469,24 @@
       function previewBeep(vol) {
         try {
           const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          // Mirror the overlay's limiter so the preview matches the real chime.
+          const lim = ctx.createDynamicsCompressor();
+          lim.threshold.value = -1;
+          lim.knee.value = 0;
+          lim.ratio.value = 20;
+          lim.attack.value = 0.003;
+          lim.release.value = 0.1;
+          lim.connect(ctx.destination);
           const o = ctx.createOscillator();
           const g = ctx.createGain();
           o.type = "sine";
           o.frequency.value = 523;
-          const peak = 0.16 * (vol / 100);
+          const peak = 1.35 * (vol / 100); // matches chime base loudness (limiter caps it)
           const t = ctx.currentTime;
           g.gain.setValueAtTime(0.0001, t);
           g.gain.linearRampToValueAtTime(Math.max(0.0001, peak), t + 0.012);
           g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-          o.connect(g).connect(ctx.destination);
+          o.connect(g).connect(lim);
           o.start(t);
           o.stop(t + 0.16);
           setTimeout(() => ctx.close(), 400);

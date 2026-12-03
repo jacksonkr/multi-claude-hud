@@ -334,12 +334,29 @@
 
       // --- Alert chime (Web Audio, no asset files) --------------------------
       let audioCtx = null;
-      function tone(freqs, dur, type = "sine", peak = 0.16) {
+      let masterLimiter = null;
+      // Base chime loudness, driven hard into the limiter below for maximum volume.
+      // At 100% the tone is pushed well past full scale (3× the old 0.45) so the
+      // limiter pins it just under the digital ceiling — about as loud as the chime
+      // can physically get. The volume slider mainly attenuates from here; above
+      // ~65% it stays near the ceiling (no headroom left to climb into).
+      function tone(freqs, dur, type = "sine", peak = 1.35) {
         const vol = (settings.soundVolume ?? 100) / 100; // 0–2×
         const gainPeak = peak * vol;
         if (gainPeak <= 0) return; // muted
         try {
-          audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+          if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            // Brick-wall limiter just under full scale: caps the driven tones and
+            // briefly overlapping notes at ~0.9 so they never clip into hardware buzz.
+            masterLimiter = audioCtx.createDynamicsCompressor();
+            masterLimiter.threshold.value = -1;
+            masterLimiter.knee.value = 0;
+            masterLimiter.ratio.value = 20;
+            masterLimiter.attack.value = 0.003;
+            masterLimiter.release.value = 0.1;
+            masterLimiter.connect(audioCtx.destination);
+          }
           if (audioCtx.state === "suspended") audioCtx.resume();
           const t0 = audioCtx.currentTime;
           freqs.forEach((f, i) => {
@@ -351,16 +368,20 @@
             g.gain.setValueAtTime(0.0001, start);
             g.gain.linearRampToValueAtTime(gainPeak, start + 0.012);
             g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-            osc.connect(g).connect(audioCtx.destination);
+            osc.connect(g).connect(masterLimiter);
             osc.start(start);
             osc.stop(start + dur);
           });
         } catch {}
       }
       function chimeFor(color) {
-        if (color === "green") tone([660], 0.12); // started working
-        else if (color === "yellow") tone([523, 392], 0.15); // stopped — needs you
-        else if (color === "red") tone([440, 440], 0.16, "triangle", 0.22); // idle too long
+        // Two-note sequences signal what happened by their pitch contour:
+        //   green  — base then a step up   (rising:  started working)
+        //   yellow — base twice            (flat:    stopped, needs you)
+        //   red    — base then a step down (falling: idle too long)
+        if (color === "green") tone([523, 784], 0.12); // C5 → G5, rising
+        else if (color === "yellow") tone([523, 523], 0.12); // C5, C5
+        else if (color === "red") tone([523, 349], 0.12, "triangle", 1.5); // C5 → F4, falling
       }
       // Decide whether a color transition should sound, given the settings.
       function maybeChime(newColor, isFavorite) {
