@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/jacksonkr/multi-claude-hud/compare/v1.2.0...v1.3.0) (2026-12-03)
+
+
+### Features
+
+* louder chime with two-note event cues ([faa09fe](https://github.com/jacksonkr/multi-claude-hud/commit/faa09feaa3620e7b9b74650d6fe1990f44cc4e14))
+
 ## [1.2.0](https://github.com/jacksonkr/multi-claude-hud/compare/v1.1.1...v1.2.0) (2026-10-04)
 
 
