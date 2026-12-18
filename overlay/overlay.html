@@ -186,7 +186,7 @@
         box-shadow: 0 0 9px 1px rgba(150, 170, 70, 0.8);
       }
 
-      /* Idle duration shown centered ON a red light (single coarse unit). */
+      /* State duration shown centered ON the light (single coarse unit). */
       .light .idle {
         position: absolute;
         top: 50%;
@@ -204,6 +204,7 @@
         -webkit-text-stroke: 0.8px rgba(0, 0, 0, 0.92);
         paint-order: stroke fill;
       }
+      .light.green .idle,
       .light.yellow .idle,
       .light.red .idle,
       .light.split .idle {
@@ -464,7 +465,7 @@
         chip.appendChild(label);
         chip.appendChild(star);
         app.appendChild(chip);
-        return { chip, light, idle, star, host, proj, color: null, fav: null, idleText: "", idleUnit: "" };
+        return { chip, light, idle, star, host, proj, color: null, fav: null, idleText: "", idleUnit: "", stateSince: 0 };
       }
 
       // Grouping + ordering lives in shared.mjs (also used by the test suite).
@@ -526,6 +527,7 @@
           if (color !== v.color) {
             const first = v.color === null;
             v.color = color; // logical target; swapped onto the light below
+            v.stateSince = now(); // start this state's timer
             if (first) {
               // First paint: no blink, just show the color.
               v.light.classList.add(color);
@@ -547,31 +549,30 @@
             }
           }
 
-          // Time badge: how long since Claude stopped working — i.e. how long
-          // it's been the user's turn. Anchored to lastWorkingAt, which only
-          // advances while Claude's own status is "working", so a running
-          // shell/subprocess never resets it (split lights count the same as
-          // red/yellow).
-          if (color === "yellow" || color === "red" || color === "split") {
-            const anchor = s.lastWorkingAt || s.startedAt || now();
-            const txt = idleLabel(now() - anchor);
-            if (txt !== v.idleText) {
-              v.idle.textContent = txt;
-              v.idleText = txt;
-              // Flicker only when the unit changes (s→m→h→d…), not every tick.
-              const unit = txt.replace(/[0-9]/g, "");
-              if (unit !== v.idleUnit) {
-                v.idle.animate(
-                  [{ opacity: 1 }, { opacity: 0.12 }, { opacity: 1 }],
-                  { duration: 220, easing: "ease-out" }
-                );
-                v.idleUnit = unit;
-              }
+          // Time badge: how long the light has been in its CURRENT state.
+          // The stopped states (yellow/red/split) anchor to lastWorkingAt —
+          // the moment Claude stopped working — which is persistent across an
+          // overlay restart and never reset by a running shell/subprocess.
+          // Working (green) has no such server field (lastWorkingAt tracks
+          // "now" while working), so it counts from v.stateSince: the moment
+          // the renderer saw this light turn green.
+          const anchor =
+            color === "green"
+              ? v.stateSince || now()
+              : s.lastWorkingAt || s.startedAt || now();
+          const txt = idleLabel(now() - anchor);
+          if (txt !== v.idleText) {
+            v.idle.textContent = txt;
+            v.idleText = txt;
+            // Flicker only when the unit changes (s→m→h→d…), not every tick.
+            const unit = txt.replace(/[0-9]/g, "");
+            if (unit !== v.idleUnit) {
+              v.idle.animate(
+                [{ opacity: 1 }, { opacity: 0.12 }, { opacity: 1 }],
+                { duration: 220, easing: "ease-out" }
+              );
+              v.idleUnit = unit;
             }
-          } else if (v.idleText) {
-            v.idle.textContent = "";
-            v.idleText = "";
-            v.idleUnit = "";
           }
 
           // Favorite star.
