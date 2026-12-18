@@ -18,13 +18,25 @@ const {
   Menu,
   nativeImage,
   ipcMain,
+  dialog,
 } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const os = require("node:os");
 const { pathToFileURL } = require("node:url");
 const { execFile } = require("node:child_process");
 
 let net = null; // LAN/local networking engine (loaded after app ready)
+let onboardingWin = null;
+
+// In the Mac App Store (sandboxed) build, process scanning and reading
+// ~/.claude are forbidden, so we switch to the event/hook data source
+// (overlay/event-source.mjs) instead of the scanning net engine. Electron sets
+// process.mas only in MAS builds; CLAUDE_HUD_FORCE_EVENT=1 forces it in dev so
+// the path can be exercised off a Mac.
+const SANDBOXED = process.mas === true;
+const USE_EVENTS = SANDBOXED || process.env.CLAUDE_HUD_FORCE_EVENT === "1";
+const EVENT_PORT = Number(process.env.CLAUDE_HUD_EVENT_PORT || 4517);
 
 // ---- Settings (persisted) -------------------------------------------------
 
@@ -631,7 +643,22 @@ function activateMac(n, resolve) {
       return resolve(false);
     }
     const dev = tty.startsWith("/dev/") ? tty : "/dev/" + tty;
-    const osa = [
+    activateMacByTty(dev, resolve, `pid ${n}`);
+  });
+}
+
+// Focus the Terminal.app tab whose controlling tty is `dev` (a "/dev/ttysNNN"
+// path). Used both by the pid path above and directly by the sandboxed event
+// build (which gets the tty from the hook, not from scanning). Degrades
+// gracefully: if Automation permission is denied or no tab matches, resolves
+// false and the renderer shakes the chip.
+function activateMacByTty(dev, resolve, label) {
+  label = label || dev;
+  if (!/^\/dev\/[a-z0-9/]+$/i.test(dev)) {
+    console.log(`[hud] activate ${label} -> FAIL (bad tty)`);
+    return resolve(false);
+  }
+  const osa = [
       "on run argv",
       "  set target to item 1 of argv",
       '  tell application "System Events"',
@@ -661,14 +688,13 @@ function activateMac(n, resolve) {
       const o = String(out2 || "").trim();
       const m = o.match(/\bOK\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)/);
       const ok = !e2 && !!m;
-      console.log(`[hud] activate pid ${n} -> ${ok ? "OK" : "FAIL (" + (e2 ? e2.message.trim() : o || "no matching Terminal tab") + ")"}`);
+      console.log(`[hud] activate ${label} -> ${ok ? "OK" : "FAIL (" + (e2 ? e2.message.trim() : o || "no matching Terminal tab") + ")"}`);
       if (ok && m) {
         const left = +m[1], top = +m[2], right = +m[3], bottom = +m[4];
         highlightWindow({ x: left, y: top, width: right - left, height: bottom - top });
       }
       resolve(ok);
     });
-  });
 }
 
 // Flash a brief glowing border over a window that was just focused, as a visual
@@ -749,11 +775,136 @@ animation:f 1.5s ease-out forwards}
   }, 1600);
 }
 
+// ---- Onboarding (sandboxed macOS build) -----------------------------------
+//
+// In the Mac App Store build the overlay can't scan processes or read ~/.claude
+// (both forbidden by the sandbox), so it relies on Claude Code hooks reporting
+// to a loopback port. Those hooks live in ~/.claude/settings.json — outside the
+// sandbox container — so the user grants access to their ~/.claude folder once
+// (a persisted security-scoped bookmark) and we install the hooks ourselves.
+// On other platforms/builds this path is never triggered (USE_EVENTS is false).
+
+const CLAUDE_DIR = path.join(os.homedir(), ".claude");
+
+function onboardingNeeded() {
+  return USE_EVENTS && !settings.hooksInstalled;
+}
+
+function onboardingState() {
+  return {
+    needed: onboardingNeeded(),
+    platform: process.platform,
+    sandboxed: SANDBOXED,
+    hasAccess: !!settings.claudeBookmark || !SANDBOXED,
+    hooksInstalled: !!settings.hooksInstalled,
+    eventPort: EVENT_PORT,
+  };
+}
+
+// Prompt for access to ~/.claude and persist a security-scoped bookmark so we
+// can reopen it on later launches without re-prompting. Only meaningful in the
+// sandboxed build; elsewhere we can write ~/.claude directly.
+async function grantClaudeAccess() {
+  try {
+    const res = await dialog.showOpenDialog({
+      title: "Grant access to your Claude configuration",
+      message: "Select your .claude folder so Multi-Claude HUD can install its status hooks.",
+      defaultPath: CLAUDE_DIR,
+      properties: ["openDirectory", "createDirectory"],
+      securityScopedBookmarks: true,
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths.length) return { ok: false };
+    const dir = res.filePaths[0];
+    // In MAS builds Electron returns base64 security-scoped bookmarks here.
+    const bookmark = (res.bookmarks && res.bookmarks[0]) || "";
+    updateSettings({ claudeDir: dir, claudeBookmark: bookmark });
+    return { ok: true, path: dir };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+// Read-modify-write ~/.claude/settings.json to add our hooks, using the granted
+// access. The hooks point Claude Code's bundled reporter at our loopback event
+// port (embedded in the command, since the read-only bundle can't hold a
+// hud.config.json next to it).
+async function installMacHooks() {
+  const dir = settings.claudeDir || CLAUDE_DIR;
+  const bookmark = settings.claudeBookmark || "";
+  let stop = null;
+  try {
+    if (bookmark && typeof app.startAccessingSecurityScopedResource === "function") {
+      stop = app.startAccessingSecurityScopedResource(bookmark);
+    }
+    const { installHooks } = await import(
+      pathToFileURL(path.join(__dirname, "..", "lib", "hooks-config.mjs")).href
+    );
+    const settingsPath = path.join(dir, "settings.json");
+    let current = {};
+    try {
+      current = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+    } catch {
+      current = {};
+    }
+    const reporter = path.join(__dirname, "..", "hook-report.js");
+    const hub = `http://127.0.0.1:${EVENT_PORT}`;
+    const next = installHooks(current, reporter, hub);
+    try {
+      if (fs.existsSync(settingsPath)) fs.copyFileSync(settingsPath, settingsPath + ".hud-backup");
+    } catch {}
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify(next, null, 2) + "\n");
+    updateSettings({ hooksInstalled: true });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  } finally {
+    try {
+      if (typeof stop === "function") stop();
+    } catch {}
+  }
+}
+
+function openOnboarding() {
+  if (onboardingWin && !onboardingWin.isDestroyed()) {
+    onboardingWin.show();
+    onboardingWin.focus();
+    return;
+  }
+  onboardingWin = new BrowserWindow({
+    width: 560,
+    height: 580,
+    resizable: false,
+    title: "Multi-Claude HUD — Setup",
+    webPreferences: { preload: path.join(__dirname, "preload.js") },
+  });
+  onboardingWin.setMenuBarVisibility(false);
+  onboardingWin.loadFile(path.join(__dirname, "onboarding.html"));
+  onboardingWin.on("closed", () => (onboardingWin = null));
+}
+
 // ---- IPC ------------------------------------------------------------------
 
 ipcMain.handle("hud:get", () => settings);
 ipcMain.handle("hud:activate", (_e, pid) => activateTerminal(pid));
+ipcMain.handle("hud:activateTty", (_e, tty) =>
+  new Promise((resolve) => {
+    if (process.platform !== "darwin") return resolve(false);
+    const t = String(tty || "").trim();
+    if (!t) return resolve(false);
+    const dev = t.startsWith("/dev/") ? t : "/dev/" + t;
+    activateMacByTty(dev, resolve, dev);
+  })
+);
 ipcMain.on("hud:update", (_e, partial) => updateSettings(partial || {}));
+
+// --- Onboarding (sandboxed macOS build) -----------------------------------
+ipcMain.handle("hud:onboardingState", () => onboardingState());
+ipcMain.handle("hud:grantClaudeAccess", () => grantClaudeAccess());
+ipcMain.handle("hud:installMacHooks", () => installMacHooks());
+ipcMain.on("hud:finishOnboarding", () => {
+  if (onboardingWin && !onboardingWin.isDestroyed()) onboardingWin.close();
+});
 ipcMain.on("hud:setClickThrough", (_e, on) => {
   clickThrough = on !== false;
   if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(clickThrough, { forward: true });
@@ -778,21 +929,32 @@ app.whenReady().then(async () => {
   createOverlay();
   buildTray();
   await initNet();
+  // First-run setup for the sandboxed build (install Claude Code hooks).
+  if (onboardingNeeded()) openOnboarding();
 });
 
-// Load the ESM networking engine and start scanning + (opt-in) LAN sharing.
+// Load the data engine and start it. Normally this is the scanning net engine
+// (local process scan + WSL + opt-in LAN sharing). In the sandboxed macOS build
+// we instead run the event-source engine, which receives Claude Code hook
+// events over a loopback port — scanning is not permitted there.
 async function initNet() {
+  const onData = (msg) => {
+    if (win && !win.isDestroyed()) win.webContents.send("hud:data", msg);
+  };
   try {
-    const { createNetEngine } = await import(pathToFileURL(path.join(__dirname, "net.mjs")).href);
-    net = createNetEngine({
-      onData: (msg) => {
-        if (win && !win.isDestroyed()) win.webContents.send("hud:data", msg);
-      },
-    });
+    if (USE_EVENTS) {
+      const { createEventSource } = await import(
+        pathToFileURL(path.join(__dirname, "event-source.mjs")).href
+      );
+      net = createEventSource({ onData, port: EVENT_PORT });
+    } else {
+      const { createNetEngine } = await import(pathToFileURL(path.join(__dirname, "net.mjs")).href);
+      net = createNetEngine({ onData });
+    }
     net.applySettings(settings);
     net.start();
   } catch (e) {
-    console.error("net engine failed to start:", e?.message || e);
+    console.error("data engine failed to start:", e?.message || e);
   }
 }
 

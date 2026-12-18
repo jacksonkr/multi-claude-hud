@@ -28,4 +28,19 @@ contextBridge.exposeInMainWorld("hud", {
   // virtual desktop + gives keyboard focus). Resolves true on success, false
   // when there's no focusable window (the renderer then shakes the item).
   activate: (pid) => ipcRenderer.invoke("hud:activate", pid),
+  // macOS: focus a Terminal.app tab by its controlling tty (used by the Mac App
+  // Store event-mode build, where the renderer has a tty but no usable pid).
+  activateTty: (tty) => ipcRenderer.invoke("hud:activateTty", tty),
+
+  // --- First-run onboarding (sandboxed macOS build) -----------------------
+  // Whether onboarding is needed and its current state.
+  onboardingState: () => ipcRenderer.invoke("hud:onboardingState"),
+  // Prompt for read/write access to the ~/.claude folder (security-scoped
+  // bookmark). Resolves {ok, path} or {ok:false}.
+  grantClaudeAccess: () => ipcRenderer.invoke("hud:grantClaudeAccess"),
+  // Install the HUD's Claude Code hooks into ~/.claude/settings.json using the
+  // granted access. Resolves {ok} or {ok:false, error}.
+  installMacHooks: () => ipcRenderer.invoke("hud:installMacHooks"),
+  // Dismiss the onboarding window.
+  finishOnboarding: () => ipcRenderer.send("hud:finishOnboarding"),
 });

@@ -798,19 +798,20 @@
           if (isDouble) return dismissToBackground();
 
           const s = sessions.get(id);
-          // Focusable only if it's a real process on THIS Windows machine: a
-          // local session (not a LAN peer), with a pid, not inside WSL (whose
-          // host carries a "SELF/distro" slash and whose pid is a Linux pid).
-          const canFocus = !!(
-            s &&
-            s.source === "local" &&
-            s.pid &&
-            s.platform === "win32" &&
-            !String(s.host || "").includes("/")
-          );
-          if (canFocus && window.hud && window.hud.activate) {
-            window.hud
-              .activate(s.pid)
+          // Focusable only if it's a real terminal on THIS machine: a local
+          // session (not a LAN peer), not inside WSL (whose host carries a
+          // "SELF/distro" slash). Windows focuses by pid; macOS by the tty the
+          // hook reported (the sandboxed build has a tty but no usable pid).
+          const isLocal = !!(s && s.source === "local" && !String(s.host || "").includes("/"));
+          const winFocus = isLocal && s.platform === "win32" && s.pid && window.hud && window.hud.activate;
+          const macFocus = isLocal && s.platform === "darwin" && s.tty && window.hud && window.hud.activateTty;
+          const focus = winFocus
+            ? window.hud.activate(s.pid)
+            : macFocus
+              ? window.hud.activateTty(s.tty)
+              : null;
+          if (focus) {
+            focus
               .then((ok) => {
                 if (!ok) shakeChip(chipEl);
               })

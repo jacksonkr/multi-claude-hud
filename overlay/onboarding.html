@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Multi-Claude HUD — Setup</title>
+    <style>
+      :root {
+        --bg: #0e1116;
+        --panel: #161b24;
+        --border: #232b38;
+        --text: #e6edf3;
+        --muted: #8b97a7;
+        --accent: #2f81f7;
+        --green: #2ecc40;
+        --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 13px;
+        padding: 20px;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 13px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        margin: 0 0 4px;
+        color: var(--muted);
+      }
+      .lead { color: var(--text); margin: 0 0 16px; }
+      .step {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px 16px;
+        margin-bottom: 14px;
+        opacity: 0.55;
+        transition: opacity 0.2s;
+      }
+      .step.active { opacity: 1; }
+      .step.done { opacity: 1; border-color: var(--green); }
+      .step .n {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px; height: 20px;
+        border-radius: 50%;
+        background: var(--border);
+        color: var(--text);
+        font-size: 11px;
+        margin-right: 8px;
+      }
+      .step.done .n { background: var(--green); color: #04240a; }
+      .step .title { font-weight: 600; }
+      .step p { color: var(--muted); margin: 10px 0 12px; }
+      button {
+        background: var(--accent);
+        color: #fff;
+        border: 0;
+        border-radius: 7px;
+        padding: 8px 14px;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      button:disabled { background: var(--border); color: var(--muted); cursor: default; }
+      button.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+      .status { font-size: 11px; color: var(--muted); margin-top: 8px; min-height: 14px; }
+      .status.err { color: #ff6b61; }
+      .status.ok { color: var(--green); }
+      .note {
+        font-size: 11px;
+        color: var(--muted);
+        border-left: 2px solid var(--border);
+        padding-left: 10px;
+        margin: 14px 0 0;
+      }
+      .footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Multi-Claude HUD — Setup</h1>
+    <p class="lead">
+      Multi-Claude HUD shows a live status light for each Claude Code terminal on
+      this Mac. To do that inside the App Store sandbox, it asks Claude Code to
+      report its activity to the HUD. Two quick, one-time steps:
+    </p>
+
+    <div class="step" id="step1">
+      <div class="title"><span class="n">1</span>Allow access to your Claude settings</div>
+      <p>
+        Grant access to your <code>~/.claude</code> folder so the HUD can add its
+        status hooks. Nothing else in that folder is read or changed.
+      </p>
+      <button id="grantBtn">Choose ~/.claude…</button>
+      <div class="status" id="grantStatus"></div>
+    </div>
+
+    <div class="step" id="step2">
+      <div class="title"><span class="n">2</span>Install the status hooks</div>
+      <p>
+        Adds lightweight hooks to Claude Code that post each session's status to
+        the HUD on <code>127.0.0.1</code> only — never off this machine.
+      </p>
+      <button id="installBtn" disabled>Install hooks</button>
+      <div class="status" id="installStatus"></div>
+    </div>
+
+    <p class="note">
+      Privacy: this build keeps everything on this Mac — it does no LAN sharing,
+      so no one else on your network sees your terminals. Restart any open Claude
+      Code sessions after setup so their hooks take effect.
+    </p>
+
+    <div class="footer">
+      <button class="ghost" id="laterBtn">Later</button>
+      <button id="doneBtn" disabled>Done</button>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const hud = window.hud || {};
+
+      function setStep(el, state) {
+        el.classList.remove("active", "done");
+        if (state) el.classList.add(state);
+      }
+      function setStatus(el, msg, kind) {
+        el.textContent = msg || "";
+        el.className = "status" + (kind ? " " + kind : "");
+      }
+
+      let hasAccess = false;
+      let hooksInstalled = false;
+
+      function refresh() {
+        setStep($("step1"), hooksInstalled ? "done" : hasAccess ? "done" : "active");
+        setStep($("step2"), hooksInstalled ? "done" : hasAccess ? "active" : null);
+        $("installBtn").disabled = !hasAccess || hooksInstalled;
+        $("grantBtn").disabled = hooksInstalled;
+        $("doneBtn").disabled = !hooksInstalled;
+      }
+
+      $("grantBtn").addEventListener("click", async () => {
+        setStatus($("grantStatus"), "Waiting for folder selection…");
+        try {
+          const r = await hud.grantClaudeAccess();
+          if (r && r.ok) {
+            hasAccess = true;
+            setStatus($("grantStatus"), "Access granted: " + (r.path || "~/.claude"), "ok");
+          } else {
+            setStatus($("grantStatus"), r && r.error ? r.error : "No folder selected.", "err");
+          }
+        } catch (e) {
+          setStatus($("grantStatus"), String(e), "err");
+        }
+        refresh();
+      });
+
+      $("installBtn").addEventListener("click", async () => {
+        setStatus($("installStatus"), "Installing hooks…");
+        try {
+          const r = await hud.installMacHooks();
+          if (r && r.ok) {
+            hooksInstalled = true;
+            setStatus($("installStatus"), "Hooks installed. Restart your Claude sessions.", "ok");
+          } else {
+            setStatus($("installStatus"), r && r.error ? r.error : "Install failed.", "err");
+          }
+        } catch (e) {
+          setStatus($("installStatus"), String(e), "err");
+        }
+        refresh();
+      });
+
+      $("doneBtn").addEventListener("click", () => hud.finishOnboarding && hud.finishOnboarding());
+      $("laterBtn").addEventListener("click", () => hud.finishOnboarding && hud.finishOnboarding());
+
+      (async () => {
+        try {
+          const s = (hud.onboardingState && (await hud.onboardingState())) || {};
+          hasAccess = !!s.hasAccess;
+          hooksInstalled = !!s.hooksInstalled;
+        } catch {}
+        refresh();
+      })();
+    </script>
+  </body>
+</html>

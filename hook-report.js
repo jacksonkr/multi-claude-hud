@@ -16,10 +16,32 @@ import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+// This reporter is spawned by Claude Code as a child of the claude process, so
+// our parent pid IS that terminal's claude pid. On Unix we also resolve its
+// controlling tty, which lets the (sandboxed) macOS overlay focus the exact
+// Terminal.app tab by tty — the overlay itself can't read this. Best-effort and
+// fast; any failure just omits the field.
+function terminalRef() {
+  const ref = { pid: process.ppid || null };
+  if (process.platform !== "win32" && ref.pid) {
+    try {
+      const tty = execFileSync("ps", ["-o", "tty=", "-p", String(ref.pid)], {
+        timeout: 800,
+        encoding: "utf8",
+      }).trim();
+      if (tty && tty !== "??" && /^[a-z0-9/]+$/i.test(tty)) ref.tty = tty;
+    } catch {
+      /* no tty — fine */
+    }
+  }
+  return ref;
+}
 
 const HARD_TIMEOUT_MS = 1500;
 // Absolute backstop: never let this process linger and stall Claude.
@@ -101,11 +123,14 @@ function post(hubUrl, payload) {
       event.hook_event_name = process.argv[evtIdx + 1];
     }
 
+    const ref = terminalRef();
     const payload = {
       ...event,
       host: process.env.CLAUDE_HUD_NAME || os.hostname(),
       user: os.userInfo().username,
       platform: process.platform,
+      pid: ref.pid,
+      ...(ref.tty ? { tty: ref.tty } : {}),
       reportedAt: Date.now(),
     };
 
