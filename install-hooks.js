@@ -14,22 +14,9 @@ import os from "node:os";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { installHooks, removeHooks } from "./lib/hooks-config.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-const TAG = "multi-claude-hud"; // marker so we can find/replace our own hooks
-
-// Which Claude Code hook events we report, and the matcher (if any).
-const EVENTS = [
-  { name: "SessionStart" },
-  { name: "UserPromptSubmit" },
-  { name: "PreToolUse", matcher: "*" },
-  { name: "PostToolUse", matcher: "*" },
-  { name: "Notification" },
-  { name: "Stop" },
-  { name: "SubagentStop" },
-  { name: "SessionEnd" },
-];
 
 function arg(flag) {
   const i = process.argv.indexOf(flag);
@@ -52,35 +39,11 @@ function loadSettings() {
   }
 }
 
-// Build the command Claude Code will run for a given event. We quote the path
-// for spaces, and force the event name so matchers/edge-cases stay correct.
-function commandFor(eventName) {
-  const node = "node";
-  return `${node} "${reporter}" --event ${eventName}`;
-}
-
-// Strip any hooks we previously installed (identified by the reporter path).
-function stripOurHooks(hooks) {
-  const clean = {};
-  for (const [event, groups] of Object.entries(hooks || {})) {
-    const keptGroups = [];
-    for (const group of groups) {
-      const keptHooks = (group.hooks || []).filter(
-        (h) => !(h.command && h.command.includes("hook-report.js"))
-      );
-      if (keptHooks.length) keptGroups.push({ ...group, hooks: keptHooks });
-    }
-    if (keptGroups.length) clean[event] = keptGroups;
-  }
-  return clean;
-}
-
 function main() {
   const settings = loadSettings();
-  settings.hooks = stripOurHooks(settings.hooks);
 
   if (REMOVE) {
-    saveSettings(settings);
+    saveSettings(removeHooks(settings));
     console.log(`Removed Multi-Claude HUD hooks from ${settingsPath}`);
     return;
   }
@@ -91,16 +54,11 @@ function main() {
     process.exit(1);
   }
 
-  // Persist the hub URL beside the reporter so it needs no env/args at runtime.
+  // Persist the hub URL beside the reporter so it needs no env/args at runtime;
+  // the installed hook command therefore omits an explicit --hub.
   writeConfig(hub);
 
-  for (const ev of EVENTS) {
-    const group = { hooks: [{ type: "command", command: commandFor(ev.name) }] };
-    if (ev.matcher) group.matcher = ev.matcher;
-    (settings.hooks[ev.name] ||= []).push(group);
-  }
-
-  saveSettings(settings);
+  saveSettings(installHooks(settings, reporter));
 
   console.log(`✓ Installed Multi-Claude HUD hooks in ${settingsPath}`);
   console.log(`✓ Hub URL: ${hub}`);

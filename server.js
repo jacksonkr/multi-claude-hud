@@ -14,9 +14,8 @@ import os from "node:os";
 import { readFileSync, appendFile, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
-import { projectName, deriveStatus, deriveActivity, truncate } from "./lib/derive.mjs";
 import { computeHistory } from "./lib/history.mjs";
-import { statusOf } from "./lib/record.mjs";
+import { createHub } from "./lib/hub-core.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -35,8 +34,6 @@ const STALE_MS = Number(process.env.CLAUDE_HUD_STALE_MS || 90_000);
 // that never sent a SessionEnd).
 const EVICT_MS = Number(process.env.CLAUDE_HUD_EVICT_MS || 30 * 60_000);
 
-/** @type {Map<string, object>} sessionId -> session record */
-const sessions = new Map();
 /** @type {Set<import('node:http').ServerResponse>} connected SSE clients */
 const clients = new Set();
 
@@ -53,49 +50,16 @@ function broadcast(payload) {
   }
 }
 
-// deriveStatus, deriveActivity, projectName, truncate live in ./lib/derive.mjs.
-
-function applyEvent(event) {
-  const id = event.session_id || `${event.host || "unknown"}:${event.cwd || "?"}`;
-  const ts = now();
-
-  if (event.hook_event_name === "SessionEnd") {
-    sessions.delete(id);
-    broadcast({ type: "remove", id });
-    return;
-  }
-
-  const prev = sessions.get(id) || {};
-  const status = deriveStatus(event);
-  const record = {
-    id,
-    host: event.host || prev.host || "unknown",
-    user: event.user || prev.user || "",
-    cwd: event.cwd || prev.cwd || "",
-    project: projectName(event.cwd || prev.cwd),
-    model: event.model || prev.model || "",
-    version: event.version || prev.version || "",
-    status,
-    activity: deriveActivity(event),
-    event: event.hook_event_name,
-    startedAt: prev.startedAt || ts,
-    updatedAt: ts,
-    // Last moment this session was actively working — drives the overlay's
-    // green → yellow → red light. Stays put while the session sits idle.
-    lastWorkingAt:
-      status === "working" ? ts : prev.lastWorkingAt || prev.startedAt || ts,
-  };
-
-  // Keep the most informative prompt/tool around even as status flips.
-  if (event.hook_event_name === "UserPromptSubmit" && event.prompt) {
-    record.lastPrompt = truncate(event.prompt, 200);
-  } else {
-    record.lastPrompt = prev.lastPrompt || "";
-  }
-
-  sessions.set(id, record);
-  broadcast({ type: "update", session: record });
-}
+// The session store + event/scan folding + eviction live in ./lib/hub-core.mjs
+// (shared with the macOS App Store overlay). We supply the output side here:
+// broadcast to SSE clients, and log scan transitions to the activity history.
+const hub = createHub({
+  onUpdate: (record) => broadcast({ type: "update", session: record }),
+  onRemove: (id) => broadcast({ type: "remove", id }),
+  onLog: (e) => (e.kind === "end" ? logEnd(e.id, e.host, e.name) : logState(e.id, e.host, e.name, e.status)),
+  now,
+  evictMs: EVICT_MS,
+});
 
 // ---------------------------------------------------------------------------
 // Activity history
@@ -153,82 +117,7 @@ function logEnd(id, host, name) {
 }
 
 // computeHistory lives in ./lib/history.mjs (pure, unit-tested).
-
-// Reconcile a full snapshot of one machine's live sessions (from scanner.js).
-// Adds/updates everything reported, and removes any previously-seen scan
-// session from that host that is no longer present (its terminal was closed).
-function applyScan(scan) {
-  const host = scan.host || "unknown";
-  const ts = now();
-  const incoming = new Set();
-
-  for (const s of scan.sessions || []) {
-    if (!s.sessionId) continue;
-    const id = s.sessionId;
-    incoming.add(id);
-    const prev = sessions.get(id) || {};
-    const status = statusOf(s.status); // working | waiting | idle
-    const bg = !!s.bg; // an attached shell/subprocess is still working
-    const cwd = s.cwd || prev.cwd || "";
-    const record = {
-      id,
-      host,
-      user: scan.user || prev.user || "",
-      cwd,
-      project: projectName(cwd),
-      name: s.name || prev.name || "",
-      platform: scan.platform || prev.platform || "",
-      status,
-      bg,
-      activity:
-        status === "working" ? (bg ? "working + background task" : "working")
-        : status === "waiting" ? "waiting for you"
-        : bg ? "background task running"
-        : "idle",
-      source: "scan",
-      startedAt: s.startedAt || prev.startedAt || ts,
-      updatedAt: ts,
-      // working → now; otherwise the moment the status last changed (drives the
-      // "how long" badge under the light).
-      lastWorkingAt:
-        status === "working" ? ts : s.statusUpdatedAt || prev.lastWorkingAt || ts,
-    };
-
-    // Record working/waiting/idle transitions to the activity history.
-    logState(id, host, record.name || record.project, status);
-
-    // Only broadcast when something a viewer cares about actually changed,
-    // so steady idle lights don't churn every scan cycle.
-    const sig = `${record.status}|${record.bg}|${record.lastWorkingAt}|${record.name}|${record.project}`;
-    sessions.set(id, record);
-    if (sig !== signatures.get(id)) {
-      signatures.set(id, sig);
-      broadcast({ type: "update", session: record });
-    }
-  }
-
-  // Remove scan-sourced sessions from this host that vanished (terminal closed).
-  for (const [id, rec] of sessions) {
-    if (rec.source === "scan" && rec.host === host && !incoming.has(id)) {
-      logEnd(id, rec.host, rec.name || rec.project);
-      sessions.delete(id);
-      signatures.delete(id);
-      broadcast({ type: "remove", id });
-    }
-  }
-}
-const signatures = new Map(); // id -> last broadcast signature (de-dupes scans)
-
-// Periodically evict long-dead sessions.
-setInterval(() => {
-  const cutoff = now() - EVICT_MS;
-  for (const [id, s] of sessions) {
-    if (s.updatedAt < cutoff) {
-      sessions.delete(id);
-      broadcast({ type: "remove", id });
-    }
-  }
-}, 60_000).unref();
+// applyEvent / applyScan / eviction live in ./lib/hub-core.mjs (the `hub`).
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -266,7 +155,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readBody(req);
       const event = body ? JSON.parse(body) : {};
-      applyEvent(event);
+      hub.applyEvent(event);
       res.writeHead(200, { "content-type": "application/json" });
       res.end('{"ok":true}');
     } catch (err) {
@@ -281,7 +170,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = await readBody(req);
       const scan = body ? JSON.parse(body) : {};
-      applyScan(scan);
+      hub.applyScan(scan);
       res.writeHead(200, { "content-type": "application/json" });
       res.end('{"ok":true}');
     } catch (err) {
@@ -298,7 +187,7 @@ const server = http.createServer(async (req, res) => {
       HISTORY_KEEP_MS,
       Math.max(60_000, Number(url.searchParams.get("windowMs")) || 60 * 60_000)
     );
-    const activeIds = new Set(sessions.keys());
+    const activeIds = hub.activeIds();
     const rows = computeHistory(history, to - windowMs, to, activeIds);
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ now: to, windowMs, rows }));
@@ -312,7 +201,7 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         now: now(),
         staleMs: STALE_MS,
-        sessions: [...sessions.values()],
+        sessions: hub.snapshot(),
       })
     );
     return;
@@ -333,7 +222,7 @@ const server = http.createServer(async (req, res) => {
         type: "snapshot",
         now: now(),
         staleMs: STALE_MS,
-        sessions: [...sessions.values()],
+        sessions: hub.snapshot(),
       })}\n\n`
     );
     clients.add(res);
@@ -366,7 +255,7 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "GET" && url.pathname === "/healthz") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, sessions: sessions.size }));
+    res.end(JSON.stringify({ ok: true, sessions: hub.size() }));
     return;
   }
 
@@ -377,6 +266,7 @@ const server = http.createServer(async (req, res) => {
 // can boot it on an ephemeral port and tear it down.
 export function startHub({ port = PORT, host = HOST } = {}) {
   loadHistory();
+  hub.startEviction();
   return new Promise((resolve) => server.listen(port, host, () => resolve(server)));
 }
 
