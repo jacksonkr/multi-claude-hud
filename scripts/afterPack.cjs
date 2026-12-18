@@ -8,6 +8,13 @@ const path = require("node:path");
 
 module.exports = async function afterPack(context) {
   if (context.electronPlatformName !== "darwin") return;
+  // When a real Developer ID cert is supplied (CSC_LINK, set by the build-store
+  // workflow), electron-builder signs and notarizes the app properly. Re-signing
+  // ad-hoc here would invalidate that signature, so skip the fallback.
+  if (process.env.CSC_LINK || process.env.CSC_IDENTITY_AUTO_DISCOVERY === "true") {
+    console.log("  • real signing in effect — skipping ad-hoc sign");
+    return;
+  }
   const appName = context.packager.appInfo.productFilename;
   const appPath = path.join(context.appOutDir, `${appName}.app`);
   console.log(`  • ad-hoc signing ${appPath}`);

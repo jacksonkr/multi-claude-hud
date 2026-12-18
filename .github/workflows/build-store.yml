@@ -1,0 +1,107 @@
+name: build-store
+
+# Signed / store-ready builds, kept separate from build-release.yml so the
+# normal unsigned GitHub-release installers are never affected. Run manually.
+#
+# Each job is INERT until its secrets are configured: without them the signing
+# and packaging steps are skipped, so this workflow is safe to merge before any
+# credentials exist. Required repository secrets (see docs/DISTRIBUTION.md):
+#   macOS (notarized DMG, App Store Connect API key):
+#     MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY_P8,
+#     APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_TEAM_ID
+#   Windows (Microsoft Store MSIX):
+#     APPX_IDENTITY_NAME, APPX_PUBLISHER, APPX_PUBLISHER_DISPLAY_NAME
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    env:
+      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check for signing secrets
+        id: gate
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "${{ secrets.APPLE_API_KEY_P8 }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Mac signing secrets not set — skipping notarized build."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          node-version: 22
+      - run: npm ci
+        if: steps.gate.outputs.ready == 'true'
+      - name: Write App Store Connect API key
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          echo "${{ secrets.APPLE_API_KEY_P8 }}" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Build signed + notarized DMG
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          npm run icon
+          npx electron-builder --mac dmg \
+            --config.mac.hardenedRuntime=true \
+            --config.mac.gatekeeperAssess=false \
+            --config.mac.entitlements=build/entitlements.mac.plist \
+            --config.mac.entitlementsInherit=build/entitlements.mac.plist \
+            --config.mac.notarize=true
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          name: mac-dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    env:
+      APPX_IDENTITY_NAME: ${{ secrets.APPX_IDENTITY_NAME }}
+      APPX_PUBLISHER: ${{ secrets.APPX_PUBLISHER }}
+      APPX_PUBLISHER_DISPLAY_NAME: ${{ secrets.APPX_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - name: Check for Store identity
+        id: gate
+        shell: bash
+        run: |
+          if [ -n "$APPX_IDENTITY_NAME" ] && [ -n "$APPX_PUBLISHER" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Store identity secrets not set — skipping MSIX build."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          node-version: 22
+      - run: npm ci
+        if: steps.gate.outputs.ready == 'true'
+      - name: Build MSIX (appx)
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          npm run icon
+          npx electron-builder --win appx `
+            --config.appx.identityName="$env:APPX_IDENTITY_NAME" `
+            --config.appx.publisher="$env:APPX_PUBLISHER" `
+            --config.appx.publisherDisplayName="$env:APPX_PUBLISHER_DISPLAY_NAME"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          name: windows-msix
+          path: dist/*.appx
+          if-no-files-found: error

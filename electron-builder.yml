@@ -32,6 +32,17 @@ nsis:
   allowToChangeInstallationDirectory: true
   shortcutName: Multi-Claude HUD
 
+# Microsoft Store (MSIX/appx). Built only by the build-store workflow via
+# `electron-builder --win appx` — it is NOT in win.target, so normal releases
+# keep producing just the NSIS installer. The Store identity (identityName,
+# publisher, publisherDisplayName) is injected at build time from secrets
+# (see docs/DISTRIBUTION.md) and must match the product reserved in Partner
+# Center; the Store signs the package, so no code-signing cert is needed here.
+appx:
+  applicationId: MultiClaudeHUD
+  backgroundColor: "#0e1116"
+  showNameOnTiles: true
+
 mac:
   target:
     - dmg
