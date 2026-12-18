@@ -155,8 +155,9 @@
         40%, 60% { transform: translateX(7px); }
       }
 
-      /* Lights are STEADY — no looping animation. They only flash, once, when
-         their state changes (handled in JS via the Web Animations API). */
+      /* Lights are STEADY — no looping animation. On a state change they blink
+         twice in the old color, then reveal the new one with a one-shot flash
+         (handled in JS via the Web Animations API). */
       .light {
         position: relative;
         flex: 0 0 auto;
@@ -332,7 +333,7 @@
       // colorOf comes from shared.mjs (status-based: working/waiting/idle).
       const colorFor = (s) => colorOf(s);
 
-      // One-shot flash, played only when a light's color changes.
+      // One-shot flash, played on the NEW color once a change is revealed.
       function flash(light) {
         light.animate(
           [
@@ -341,6 +342,23 @@
             { transform: "scale(1)", filter: "brightness(1)" },
           ],
           { duration: 480, easing: "ease-out" }
+        );
+      }
+
+      // Blink the light twice in its CURRENT color before the new color is
+      // shown — a short "about to change" tell. Returns the animation so the
+      // caller can swap the color on finish.
+      function blinkTwice(light) {
+        return light.animate(
+          [
+            { opacity: 1 },
+            { opacity: 0.12, offset: 0.2 },
+            { opacity: 1, offset: 0.4 },
+            { opacity: 0.12, offset: 0.6 },
+            { opacity: 1, offset: 0.8 },
+            { opacity: 1 },
+          ],
+          { duration: 520, easing: "ease-in-out" }
         );
       }
 
@@ -503,13 +521,27 @@
 
           const color = colorFor(s);
           if (color !== v.color) {
-            v.light.classList.remove("green", "yellow", "red", "split");
-            v.light.classList.add(color);
-            if (v.color !== null) {
-              flash(v.light); // flash + (optional) chime on change, not first paint
-              maybeChime(color, isFav(s));
+            const first = v.color === null;
+            v.color = color; // logical target; swapped onto the light below
+            if (first) {
+              // First paint: no blink, just show the color.
+              v.light.classList.add(color);
+            } else if (!v.blinking) {
+              // Blink the current light twice, THEN reveal the new color
+              // (flash + optional chime). If more changes land mid-blink,
+              // v.color keeps the latest and the onfinish picks it up.
+              v.blinking = true;
+              const anim = blinkTwice(v.light);
+              const reveal = () => {
+                v.blinking = false;
+                v.light.classList.remove("green", "yellow", "red", "split");
+                v.light.classList.add(v.color);
+                flash(v.light);
+                maybeChime(v.color, isFav(s));
+              };
+              anim.onfinish = reveal;
+              anim.oncancel = reveal;
             }
-            v.color = color;
           }
 
           // Time badge: how long since Claude stopped working — i.e. how long
