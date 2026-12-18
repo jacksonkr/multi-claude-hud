@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Mac App Store builds must run under the App Sandbox. -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+
+  <!-- Run a loopback HTTP listener that Claude Code hooks report to, and make
+       outbound requests. Nothing binds off 127.0.0.1. -->
+  <key>com.apple.security.network.server</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+
+  <!-- Send Apple Events to Terminal.app for click-to-focus (best-effort; the
+       user is prompted the first time and may decline). -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+
+  <!-- The user selects their ~/.claude folder once so we can install the status
+       hooks, and we persist an app-scoped security-scoped bookmark to reopen it
+       on later launches without re-prompting. -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <key>com.apple.security.files.bookmarks.app-scope</key>
+  <true/>
+</dict>
+</plist>

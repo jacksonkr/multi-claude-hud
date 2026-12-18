@@ -6,10 +6,14 @@ name: build-store
 # Each job is INERT until its secrets are configured: without them the signing
 # and packaging steps are skipped, so this workflow is safe to merge before any
 # credentials exist. Required repository secrets (see docs/DISTRIBUTION.md):
-#   macOS (notarized DMG, App Store Connect API key):
+#   macOS — notarized DMG (direct download, Developer ID + App Store Connect API key):
 #     MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY_P8,
 #     APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_TEAM_ID
-#   Windows (Microsoft Store MSIX):
+#   macOS — Mac App Store (.pkg, sandboxed event build):
+#     MAC_MAS_CSC_LINK, MAC_MAS_CSC_KEY_PASSWORD,
+#     MAC_MAS_INSTALLER_CSC_LINK, MAC_MAS_INSTALLER_CSC_KEY_PASSWORD,
+#     MAC_MAS_PROVISION_PROFILE, APPLE_TEAM_ID
+#   Windows — Microsoft Store MSIX:
 #     APPX_IDENTITY_NAME, APPX_PUBLISHER, APPX_PUBLISHER_DISPLAY_NAME
 on:
   workflow_dispatch:
@@ -66,6 +70,48 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
 
+  mac-appstore:
+    runs-on: macos-latest
+    env:
+      CSC_LINK: ${{ secrets.MAC_MAS_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_MAS_CSC_KEY_PASSWORD }}
+      CSC_INSTALLER_LINK: ${{ secrets.MAC_MAS_INSTALLER_CSC_LINK }}
+      CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.MAC_MAS_INSTALLER_CSC_KEY_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Check for Mac App Store secrets
+        id: gate
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "${{ secrets.MAC_MAS_PROVISION_PROFILE }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Mac App Store secrets not set — skipping MAS build."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          node-version: 22
+      - run: npm ci
+        if: steps.gate.outputs.ready == 'true'
+      - name: Write embedded provisioning profile
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          echo "${{ secrets.MAC_MAS_PROVISION_PROFILE }}" | base64 --decode > build/embedded.provisionprofile
+      - name: Build Mac App Store package (.pkg)
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          npm run icon
+          npx electron-builder --mac mas
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          name: mac-mas
+          path: dist/mas*/**/*.pkg
+          if-no-files-found: error
+
   windows:
     runs-on: windows-latest
     env:
@@ -99,6 +145,24 @@ jobs:
             --config.appx.identityName="$env:APPX_IDENTITY_NAME" `
             --config.appx.publisher="$env:APPX_PUBLISHER" `
             --config.appx.publisherDisplayName="$env:APPX_PUBLISHER_DISPLAY_NAME"
+      - name: Assert runFullTrust capability is in the manifest
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          $appx = Get-ChildItem dist/*.appx | Select-Object -First 1
+          if (-not $appx) { Write-Error "No .appx produced"; exit 1 }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($appx.FullName)
+          try {
+            $entry = $zip.Entries | Where-Object { $_.FullName -eq 'AppxManifest.xml' }
+            $reader = New-Object System.IO.StreamReader($entry.Open())
+            $xml = $reader.ReadToEnd()
+          } finally { $zip.Dispose() }
+          if ($xml -match 'runFullTrust') {
+            Write-Host "OK: runFullTrust capability present."
+          } else {
+            Write-Error "runFullTrust capability missing from AppxManifest.xml — the app needs full Win32 access."
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.ready == 'true'
         with:

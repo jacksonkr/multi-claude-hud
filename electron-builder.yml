@@ -38,15 +38,40 @@ nsis:
 # publisher, publisherDisplayName) is injected at build time from secrets
 # (see docs/DISTRIBUTION.md) and must match the product reserved in Partner
 # Center; the Store signs the package, so no code-signing cert is needed here.
+# electron-builder's appx target is a Desktop Bridge package and includes the
+# `runFullTrust` capability by default — that's what lets the app use the full
+# Win32 APIs it needs (process enumeration, AttachConsole, SetForegroundWindow,
+# UI Automation). The build-store workflow asserts it is present in the manifest.
 appx:
   applicationId: MultiClaudeHUD
   backgroundColor: "#0e1116"
   showNameOnTiles: true
+  languages:
+    - en-US
 
 mac:
   target:
     - dmg
     - zip
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+  # Shown in the macOS prompt when the app first controls Terminal.app.
+  extendInfo:
+    NSAppleEventsUsageDescription: >-
+      Multi-Claude HUD uses Terminal automation to bring the terminal you click
+      on the HUD to the front. You can decline; status monitoring still works.
+
+# Mac App Store build. Produced only by the build-store workflow via
+# `electron-builder --mac mas` (NOT in mac.target, so Developer-ID dmg/zip
+# releases are unaffected). MAS builds run sandboxed, so the app uses its
+# event/hook data source instead of process scanning (see overlay/event-source.mjs
+# and docs/DISTRIBUTION.md). Requires 3rd-Party Mac Developer certs and an
+# embedded provisioning profile, injected from secrets at build time.
+mas:
+  entitlements: build/entitlements.mas.plist
+  entitlementsInherit: build/entitlements.mas.inherit.plist
+  provisioningProfile: build/embedded.provisionprofile
+  hardenedRuntime: false
   category: public.app-category.developer-tools
   icon: build/icon.png
 

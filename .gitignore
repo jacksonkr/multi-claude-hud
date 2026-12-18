@@ -7,6 +7,12 @@ hud-settings.json
 *.hud-backup
 *.log
 coverage/
+
+# Code-signing / store credentials — never commit these
+*.p12
+*.p8
+*.provisionprofile
+build/embedded.provisionprofile
 .env
 .env.*
 .DS_Store
