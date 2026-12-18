@@ -24,4 +24,8 @@ contextBridge.exposeInMainWorld("hud", {
   // tray's Favorites submenu and the settings window can show them.
   sendSessions: (list) => ipcRenderer.send("hud:sessions", list),
   openSettings: () => ipcRenderer.send("hud:openSettings"),
+  // Bring a local terminal to the foreground by its claude pid (switches
+  // virtual desktop + gives keyboard focus). Resolves true on success, false
+  // when there's no focusable window (the renderer then shakes the item).
+  activate: (pid) => ipcRenderer.invoke("hud:activate", pid),
 });

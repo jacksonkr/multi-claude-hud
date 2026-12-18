@@ -22,6 +22,7 @@ const {
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
+const { execFile } = require("node:child_process");
 
 let net = null; // LAN/local networking engine (loaded after app ready)
 
@@ -172,6 +173,7 @@ function updateSettings(partial) {
 let win = null; // the overlay
 let settingsWin = null;
 let historyWin = null;
+let highlightWin = null; // transient glow drawn over a just-focused terminal
 let tray = null;
 let clickThrough = true;
 let sessionCache = []; // [{key,name,host}] pushed from the overlay renderer
@@ -479,9 +481,278 @@ function buildTray() {
   tray.setContextMenu(menu);
 }
 
+// ---- Terminal activation --------------------------------------------------
+// Bring the terminal hosting a local claude pid to the foreground: switch to
+// its desktop/Space and give it keyboard focus. On success the renderer also
+// flashes a highlight over the window; on failure it shakes the chip instead.
+//
+// Windows: a session's console window (from AttachConsole + GetConsoleWindow)
+// has an OWNER window — the GUI terminal window hosting it (a Windows Terminal
+// window, VS Code, ...); a classic conhost console has no owner and is itself
+// the window. We foreground that owner (or the console itself), then — if it's a
+// tabbed terminal — select the tab whose name matches the session's console
+// title, which Windows Terminal mirrors as the tab name, via UI Automation.
+// Processes with no console at all (the desktop app, sub-agents) return false.
+//
+// macOS: the claude process runs on a controlling tty; each Terminal.app tab
+// exposes its tty, so we match the exact tab (no ambiguity), select it, raise
+// its window and activate Terminal — macOS animates the Space switch itself.
+// Only Terminal.app is supported; iTerm/other hosts (no matching tty) shake.
+// Returns a Promise<boolean>: true only when a window was focused.
+function activateTerminal(pid) {
+  return new Promise((resolve) => {
+    const n = Number(pid);
+    if (!Number.isInteger(n) || n <= 0) return resolve(false);
+    if (process.platform === "darwin") return activateMac(n, resolve);
+    if (process.platform !== "win32") return resolve(false);
+    // Windows: run entirely in PowerShell via -EncodedCommand so there are no
+    // quoting pitfalls and nothing extra needs to ship in the packaged app.
+    const script = `
+$ErrorActionPreference = 'SilentlyContinue'
+$wantPid = ${n}
+Add-Type -Namespace Hud -Name Win -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern bool AttachConsole(uint pid);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool FreeConsole();
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Auto)] public static extern uint GetConsoleTitle(System.Text.StringBuilder s, uint n);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetWindow(System.IntPtr h, uint cmd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindow(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int cmd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool BringWindowToTop(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
+"@
+# Resolve the window representing a session (its console window's OWNER — the
+# hosting GUI terminal window — when it has one, else the console window itself
+# for a classic conhost) together with the console TITLE. Windows Terminal
+# mirrors that title as the tab name, so it lets us pick the exact tab. Null
+# when the process has no console (desktop app / sub-agent).
+function Resolve-Info([uint32]$procId) {
+  [void][Hud.Win]::FreeConsole()
+  if (-not [Hud.Win]::AttachConsole($procId)) { return $null }
+  $h = [Hud.Win]::GetConsoleWindow()
+  $sb = New-Object System.Text.StringBuilder 1024
+  [void][Hud.Win]::GetConsoleTitle($sb, 1024)
+  [void][Hud.Win]::FreeConsole()
+  if ($h -eq [System.IntPtr]::Zero) { return $null }
+  $owner = [Hud.Win]::GetWindow($h, 4) # GW_OWNER
+  $w = if ($owner -ne [System.IntPtr]::Zero) { $owner } else { $h }
+  [pscustomobject]@{ Win = $w; Title = $sb.ToString() }
+}
+$info = Resolve-Info $wantPid
+if ($null -eq $info -or -not [Hud.Win]::IsWindow($info.Win)) { Write-Output 'FAIL'; exit }
+$goal = $info.Win
+$title = ($info.Title).Trim()
+# Foreground the window FIRST — this raises it, switches to its virtual desktop,
+# and (for Windows Terminal) renders it so its tab strip populates the UI
+# Automation tree. Works around the foreground lock (ALT tap + thread-input).
+if ([Hud.Win]::IsIconic($goal)) { [void][Hud.Win]::ShowWindow($goal, 9) } # SW_RESTORE
+$fg = [Hud.Win]::GetForegroundWindow()
+$pidOut = [uint32]0
+$t1 = [Hud.Win]::GetWindowThreadProcessId($fg, [ref]$pidOut)
+$t2 = [Hud.Win]::GetCurrentThreadId()
+[void][Hud.Win]::keybd_event(0x12,0,0,[System.UIntPtr]::Zero)
+[void][Hud.Win]::keybd_event(0x12,0,2,[System.UIntPtr]::Zero)
+[void][Hud.Win]::AttachThreadInput($t2,$t1,$true)
+[void][Hud.Win]::BringWindowToTop($goal)
+[void][Hud.Win]::SetForegroundWindow($goal)
+[void][Hud.Win]::AttachThreadInput($t2,$t1,$false)
+# Now that it's rendered, if it's a tabbed terminal switch to the tab whose name
+# matches this session's console title (Windows Terminal mirrors the title as
+# the tab name). Retry briefly while the window finishes rendering after the
+# desktop switch; a single-tab or classic console simply has no tabs to match.
+try {
+  Add-Type -AssemblyName UIAutomationClient
+  Add-Type -AssemblyName UIAutomationTypes
+  $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+  for ($i = 0; $i -lt 4; $i++) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($goal)
+    if ($root) {
+      $tabs = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+      if ($tabs.Count -gt 0) {
+        $hit = $null
+        foreach ($t in $tabs) { if (($t.Current.Name).Trim() -eq $title) { $hit = $t; break } }
+        if ($hit) {
+          try { $hit.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch {}
+        }
+        break # tabs are present (matched or not); stop retrying
+      }
+    }
+    Start-Sleep -Milliseconds 150
+  }
+} catch {}
+# Report the window's screen rectangle so the overlay can flash a highlight over
+# it. GetWindowRect returns physical pixels; the main process converts to DIP.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public struct HudRect { public int Left; public int Top; public int Right; public int Bottom; }
+public static class HudGeo { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out HudRect r); }
+"@
+$rc = New-Object HudRect
+[void][HudGeo]::GetWindowRect($goal, [ref]$rc)
+Write-Output ('OK ' + $rc.Left + ' ' + $rc.Top + ' ' + $rc.Right + ' ' + $rc.Bottom)
+`;
+    const b64 = Buffer.from(script, "utf16le").toString("base64");
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", b64],
+      { timeout: 5000, windowsHide: true },
+      (err, stdout) => {
+        const out = String(stdout);
+        const m = out.match(/\bOK\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)/);
+        const ok = !err && (!!m || /\bOK\b/.test(out));
+        console.log(`[hud] activate pid ${n} -> ${ok ? "OK" : "FAIL (no console window — desktop app, sub-agent, or remote)"}`);
+        if (ok && m) {
+          const left = +m[1], top = +m[2], right = +m[3], bottom = +m[4];
+          highlightWindow({ x: left, y: top, width: right - left, height: bottom - top });
+        }
+        resolve(ok);
+      }
+    );
+  });
+}
+
+// macOS activation: map the claude pid to its controlling tty, then ask
+// Terminal.app to select the tab on that tty, raise its window and come to the
+// front. AppleScript returns the window's screen bounds (points) for the
+// highlight. Automation permission (System Events + Terminal) is prompted once
+// by macOS on first use; if denied, this resolves false and the chip shakes.
+function activateMac(n, resolve) {
+  execFile("ps", ["-o", "tty=", "-p", String(n)], { timeout: 4000 }, (err, stdout) => {
+    const tty = String(stdout || "").trim();
+    if (err || !tty || tty === "??" || !/^[a-z0-9/]+$/i.test(tty)) {
+      console.log(`[hud] activate pid ${n} -> FAIL (no tty)`);
+      return resolve(false);
+    }
+    const dev = tty.startsWith("/dev/") ? tty : "/dev/" + tty;
+    const osa = [
+      "on run argv",
+      "  set target to item 1 of argv",
+      '  tell application "System Events"',
+      '    if not (exists process "Terminal") then return "FAIL"', // don't launch Terminal
+      "  end tell",
+      '  tell application "Terminal"',
+      "    repeat with w in windows",
+      "      repeat with t in tabs of w",
+      '        set thisTty to ""',
+      "        try",
+      "          set thisTty to tty of t",
+      "        end try",
+      "        if thisTty is target then",
+      "          set selected of t to true",
+      "          set frontmost of w to true",
+      "          activate",
+      "          set b to bounds of w",
+      '          return "OK " & (item 1 of b) & " " & (item 2 of b) & " " & (item 3 of b) & " " & (item 4 of b)',
+      "        end if",
+      "      end repeat",
+      "    end repeat",
+      "  end tell",
+      '  return "FAIL"',
+      "end run",
+    ].join("\n");
+    execFile("osascript", ["-e", osa, dev], { timeout: 6000 }, (e2, out2) => {
+      const o = String(out2 || "").trim();
+      const m = o.match(/\bOK\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)/);
+      const ok = !e2 && !!m;
+      console.log(`[hud] activate pid ${n} -> ${ok ? "OK" : "FAIL (" + (e2 ? e2.message.trim() : o || "no matching Terminal tab") + ")"}`);
+      if (ok && m) {
+        const left = +m[1], top = +m[2], right = +m[3], bottom = +m[4];
+        highlightWindow({ x: left, y: top, width: right - left, height: bottom - top });
+      }
+      resolve(ok);
+    });
+  });
+}
+
+// Flash a brief glowing border over a window that was just focused, as a visual
+// "here it is" cue. On Windows the rect is physical screen pixels (from
+// GetWindowRect) and is converted to Electron's DIP coordinates; on macOS it is
+// already in points. The window is frameless, transparent, click-through and
+// shown inactive, so it never steals the focus we just handed to the terminal,
+// and it rides along to the terminal's desktop/Space (visibleOnAllWorkspaces).
+// It fades out and closes itself after ~1.5s.
+function highlightWindow(rectPx) {
+  if (process.platform !== "win32" && process.platform !== "darwin") return;
+  try {
+    if (highlightWin && !highlightWin.isDestroyed()) highlightWin.close();
+  } catch {}
+  highlightWin = null;
+  if (!rectPx || rectPx.width <= 0 || rectPx.height <= 0) return;
+
+  // Windows GetWindowRect is in physical pixels; convert to DIP. macOS bounds
+  // are already in points (Electron's coordinate unit there), so use them as-is.
+  let b = rectPx;
+  if (process.platform === "win32") {
+    try {
+      b = screen.screenToDipRect(win, rectPx);
+    } catch {
+      /* fall back to raw values */
+    }
+  }
+
+  const isMac = process.platform === "darwin";
+  let hw;
+  try {
+    hw = new BrowserWindow({
+      x: Math.round(b.x),
+      y: Math.round(b.y),
+      width: Math.round(b.width),
+      height: Math.round(b.height),
+      frame: false,
+      transparent: true,
+      backgroundColor: "#00000000",
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      // On macOS a non-focusable transparent panel can fail to paint; keep it
+      // focusable there and rely on showInactive() to avoid stealing focus.
+      focusable: isMac,
+      skipTaskbar: true,
+      show: false,
+      type: isMac ? "panel" : undefined,
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+  } catch {
+    return;
+  }
+  hw.setIgnoreMouseEvents(true, { forward: true });
+  hw.setAlwaysOnTop(true, "screen-saver");
+  hw.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+
+  const html = `<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+.b{position:fixed;inset:1px;border:3px solid rgba(90,200,255,0.95);border-radius:8px;
+box-shadow:0 0 16px 3px rgba(90,200,255,0.75),inset 0 0 16px 2px rgba(90,200,255,0.45);
+animation:f 1.5s ease-out forwards}
+@keyframes f{0%{opacity:0}10%{opacity:1}65%{opacity:1}100%{opacity:0}}
+</style><div class="b"></div>`;
+  hw.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+  hw.once("ready-to-show", () => {
+    try {
+      hw.showInactive();
+    } catch {}
+  });
+
+  highlightWin = hw;
+  setTimeout(() => {
+    try {
+      if (!hw.isDestroyed()) hw.close();
+    } catch {}
+    if (highlightWin === hw) highlightWin = null;
+  }, 1600);
+}
+
 // ---- IPC ------------------------------------------------------------------
 
 ipcMain.handle("hud:get", () => settings);
+ipcMain.handle("hud:activate", (_e, pid) => activateTerminal(pid));
 ipcMain.on("hud:update", (_e, partial) => updateSettings(partial || {}));
 ipcMain.on("hud:setClickThrough", (_e, on) => {
   clickThrough = on !== false;

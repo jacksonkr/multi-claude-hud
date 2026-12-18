@@ -143,6 +143,18 @@
         }
       }
 
+      /* Shake: feedback when a clicked session can't be focused (it's on another
+         machine, or has no standalone terminal window to switch to). */
+      .chip.shake {
+        animation: shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+      }
+      @keyframes shake {
+        10%, 90% { transform: translateX(-2px); }
+        20%, 80% { transform: translateX(4px); }
+        30%, 50%, 70% { transform: translateX(-7px); }
+        40%, 60% { transform: translateX(7px); }
+      }
+
       /* Lights are STEADY — no looping animation. They only flash, once, when
          their state changes (handled in JS via the Web Animations API). */
       .light {
@@ -404,6 +416,7 @@
       function makeChip(s) {
         const chip = document.createElement("div");
         chip.className = "chip appear";
+        chip.dataset.id = s.id; // so a click can map back to the session
         chip.addEventListener("animationend", () => chip.classList.remove("appear"));
 
         const light = document.createElement("span");
@@ -734,6 +747,30 @@
         applyHoverState();
       }
 
+      // Hide the panel: swallow the click (down + up), go transparent, then let
+      // subsequent clicks pass through to whatever is behind.
+      function dismissToBackground() {
+        dismissed = true;
+        applyHoverState();
+        const release = () => {
+          clearTimeout(t);
+          window.removeEventListener("mouseup", release, true);
+          setClickThrough(true);
+        };
+        const t = setTimeout(release, 400); // safety if mouseup is missed
+        window.addEventListener("mouseup", release, true);
+      }
+
+      function shakeChip(el) {
+        if (!el) return;
+        el.classList.remove("shake");
+        void el.offsetWidth; // reflow so the animation restarts on rapid clicks
+        el.classList.add("shake");
+        setTimeout(() => el.classList.remove("shake"), 450);
+      }
+
+      let lastChipClick = { id: null, t: 0 };
+
       window.addEventListener("mousedown", (e) => {
         if (!(inPerim && !dismissed)) return;
         e.preventDefault();
@@ -748,17 +785,44 @@
           return;
         }
 
-        // Any other click: swallow the whole click (down + up), hide the panel,
-        // then let subsequent clicks pass through to what's behind.
-        dismissed = true;
-        applyHoverState();
-        const release = () => {
-          clearTimeout(t);
-          window.removeEventListener("mouseup", release, true);
-          setClickThrough(true);
-        };
-        const t = setTimeout(release, 400); // safety if mouseup is missed
-        window.addEventListener("mouseup", release, true);
+        // Clicking a session chip: single-click focuses its terminal when it's
+        // running on THIS machine (switch desktop + keyboard focus); if it's on
+        // another machine, or has no focusable window, the chip shakes instead.
+        // A double-click hides the panel, same as clicking off the list.
+        const chipEl = el && el.closest(".chip");
+        if (chipEl && chipEl.dataset.id) {
+          const id = chipEl.dataset.id;
+          const t = Date.now();
+          const isDouble = lastChipClick.id === id && t - lastChipClick.t < 350;
+          lastChipClick = isDouble ? { id: null, t: 0 } : { id, t };
+          if (isDouble) return dismissToBackground();
+
+          const s = sessions.get(id);
+          // Focusable only if it's a real process on THIS Windows machine: a
+          // local session (not a LAN peer), with a pid, not inside WSL (whose
+          // host carries a "SELF/distro" slash and whose pid is a Linux pid).
+          const canFocus = !!(
+            s &&
+            s.source === "local" &&
+            s.pid &&
+            s.platform === "win32" &&
+            !String(s.host || "").includes("/")
+          );
+          if (canFocus && window.hud && window.hud.activate) {
+            window.hud
+              .activate(s.pid)
+              .then((ok) => {
+                if (!ok) shakeChip(chipEl);
+              })
+              .catch(() => shakeChip(chipEl));
+          } else {
+            shakeChip(chipEl); // remote machine, or nothing to focus
+          }
+          return; // keep the panel open after acting on a chip
+        }
+
+        // Click on empty space / between items: hide the panel.
+        dismissToBackground();
       });
 
       if (window.hud && window.hud.onCursor) {
