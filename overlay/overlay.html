@@ -465,7 +465,7 @@
         chip.appendChild(label);
         chip.appendChild(star);
         app.appendChild(chip);
-        return { chip, light, idle, star, host, proj, color: null, fav: null, idleText: "", idleUnit: "", stateSince: 0 };
+        return { chip, light, idle, star, host, proj, color: null, fav: null, idleText: "", idleUnit: "", stateSince: 0, frozen: false };
       }
 
       // Grouping + ordering lives in shared.mjs (also used by the test suite).
@@ -527,20 +527,30 @@
           if (color !== v.color) {
             const first = v.color === null;
             v.color = color; // logical target; swapped onto the light below
-            v.stateSince = now(); // start this state's timer
             if (first) {
-              // First paint: no blink, just show the color.
+              // First paint: no blink. Seed the timer from the best known
+              // anchor so a terminal that was already idle/working before the
+              // overlay launched shows a sensible elapsed time.
               v.light.classList.add(color);
+              v.stateSince =
+                color === "green" ? now() : s.lastWorkingAt || s.startedAt || now();
             } else if (!v.blinking) {
-              // Blink the current light twice, THEN reveal the new color
-              // (flash + optional chime). If more changes land mid-blink,
-              // v.color keeps the latest and the onfinish picks it up.
+              // Blink the current light twice, THEN reveal the new color. The
+              // timer FREEZES during the blink (held at the finished state's
+              // final value) and RESETS to 0s at the reveal, when the new
+              // color appears. If more changes land mid-blink, v.color keeps
+              // the latest and the reveal picks it up.
               v.blinking = true;
+              v.frozen = true; // hold the badge at its last value
               const anim = blinkTwice(v.light);
               const reveal = () => {
                 v.blinking = false;
+                v.frozen = false;
                 v.light.classList.remove("green", "yellow", "red", "split");
                 v.light.classList.add(v.color);
+                v.stateSince = now(); // new state's timer starts at 0s
+                v.idle.textContent = v.idleText = "0s";
+                v.idleUnit = "s";
                 flash(v.light);
                 maybeChime(v.color, isFav(s));
               };
@@ -549,29 +559,24 @@
             }
           }
 
-          // Time badge: how long the light has been in its CURRENT state.
-          // The stopped states (yellow/red/split) anchor to lastWorkingAt —
-          // the moment Claude stopped working — which is persistent across an
-          // overlay restart and never reset by a running shell/subprocess.
-          // Working (green) has no such server field (lastWorkingAt tracks
-          // "now" while working), so it counts from v.stateSince: the moment
-          // the renderer saw this light turn green.
-          const anchor =
-            color === "green"
-              ? v.stateSince || now()
-              : s.lastWorkingAt || s.startedAt || now();
-          const txt = idleLabel(now() - anchor);
-          if (txt !== v.idleText) {
-            v.idle.textContent = txt;
-            v.idleText = txt;
-            // Flicker only when the unit changes (s→m→h→d…), not every tick.
-            const unit = txt.replace(/[0-9]/g, "");
-            if (unit !== v.idleUnit) {
-              v.idle.animate(
-                [{ opacity: 1 }, { opacity: 0.12 }, { opacity: 1 }],
-                { duration: 220, easing: "ease-out" }
-              );
-              v.idleUnit = unit;
+          // Time badge: how long the light has been in its CURRENT state,
+          // counting up from v.stateSince (reset to 0s each time the status
+          // changes). While a change is blinking, v.frozen holds the badge at
+          // the finished state's final value; the reveal resets it to 0s.
+          if (!v.frozen) {
+            const txt = idleLabel(now() - (v.stateSince || now()));
+            if (txt !== v.idleText) {
+              v.idle.textContent = txt;
+              v.idleText = txt;
+              // Flicker only when the unit changes (s→m→h→d…), not every tick.
+              const unit = txt.replace(/[0-9]/g, "");
+              if (unit !== v.idleUnit) {
+                v.idle.animate(
+                  [{ opacity: 1 }, { opacity: 0.12 }, { opacity: 1 }],
+                  { duration: 220, easing: "ease-out" }
+                );
+                v.idleUnit = unit;
+              }
             }
           }
 
