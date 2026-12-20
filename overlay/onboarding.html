@@ -112,8 +112,8 @@
 
     <p class="note">
       Privacy: this build keeps everything on this Mac — it does no LAN sharing,
-      so no one else on your network sees your terminals. Restart any open Claude
-      Code sessions after setup so their hooks take effect.
+      so no one else on your network sees your terminals. Any open Claude Code
+      sessions appear here the next time they're active — no restart needed.
     </p>
 
     <div class="footer">
@@ -167,7 +167,7 @@
           const r = await hud.installMacHooks();
           if (r && r.ok) {
             hooksInstalled = true;
-            setStatus($("installStatus"), "Hooks installed. Restart your Claude sessions.", "ok");
+            setStatus($("installStatus"), "Hooks installed. Your sessions appear as they're next active.", "ok");
           } else {
             setStatus($("installStatus"), r && r.error ? r.error : "Install failed.", "err");
           }

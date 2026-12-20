@@ -77,7 +77,10 @@ function saveSettings(settings) {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   if (existsSync(settingsPath)) {
     try {
-      copyFileSync(settingsPath, settingsPath + ".hud-backup");
+      // Timestamped so re-running never overwrites an earlier backup (which
+      // could otherwise lose the user's pristine pre-HUD settings).
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").replace("T", "-").slice(0, 19);
+      copyFileSync(settingsPath, `${settingsPath}.hud-backup-${stamp}`);
     } catch {
       /* best effort backup */
     }
