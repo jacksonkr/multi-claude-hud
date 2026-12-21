@@ -50,3 +50,10 @@ test("bg flag reflects child count (Map) and is false for a Set", () => {
   // A plain Set carries no child info → bg false.
   assert.equal(filterLiveSessions(files, new Set([300]))[0].bg, false);
 });
+
+test("parked flag reflects a kind:'bg' (backgrounded) claude job", () => {
+  const parked = [{ pid: 100, sessionId: "bgjob", cwd: "/a", name: "VOID", status: "idle", startedAt: 1, kind: "bg" }];
+  assert.equal(filterLiveSessions(parked, new Set([100]))[0].parked, true);
+  // An interactive session is not parked.
+  assert.equal(filterLiveSessions(files, new Set([100]))[0].parked, false);
+});

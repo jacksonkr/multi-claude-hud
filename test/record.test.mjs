@@ -21,6 +21,13 @@ test("toRecord carries bg separately from status", () => {
   assert.equal(busyBg.activity, "working + background task");
 });
 
+test("toRecord carries the parked flag through", () => {
+  const parked = toRecord({ sessionId: "p", cwd: "/x", status: "idle", parked: true, startedAt: 1 }, { host: "h" }, 100);
+  assert.equal(parked.parked, true);
+  const normal = toRecord({ sessionId: "q", cwd: "/x", status: "idle", startedAt: 1 }, { host: "h" }, 100);
+  assert.equal(normal.parked, false);
+});
+
 test("toRecord maps busy/waiting/idle and derives project + lastWorkingAt", () => {
   const now = 1000;
   const work = toRecord({ sessionId: "a", cwd: "/x/api", name: "api", status: "busy", startedAt: 1 }, { host: "h", source: "lan" }, now);
