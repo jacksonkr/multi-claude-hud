@@ -183,8 +183,7 @@ function updateSettings(partial) {
 // ---- Windows --------------------------------------------------------------
 
 let win = null; // the overlay
-let settingsWin = null;
-let historyWin = null;
+let settingsWin = null; // the dashboard: Settings + Report tabs
 let highlightWin = null; // transient glow drawn over a just-focused terminal
 let tray = null;
 let clickThrough = true;
@@ -330,21 +329,24 @@ function applyToOverlay() {
 }
 
 function broadcastSettings() {
-  for (const w of [win, settingsWin, historyWin]) {
+  for (const w of [win, settingsWin]) {
     if (w && !w.isDestroyed()) w.webContents.send("hud:settings", settings);
   }
 }
 
-function openSettings() {
+// The dashboard window, opened on the given tab: "settings" or "report".
+function openSettings(tab = "settings") {
+  if (tab !== "report") tab = "settings";
   if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.webContents.send("hud:tab", tab);
     settingsWin.show();
     settingsWin.focus();
     return;
   }
   settingsWin = new BrowserWindow({
-    width: 440,
-    height: 600,
-    title: "Multi-Claude HUD — Settings",
+    width: 600,
+    height: 680,
+    title: "Multi-Claude HUD",
     icon: appIcon(),
     resizable: true,
     minimizable: true,
@@ -361,38 +363,9 @@ function openSettings() {
   settingsWin.once("ready-to-show", () => {
     settingsWin.webContents.send("hud:sessions", sessionCache);
     settingsWin.webContents.send("hud:settings", settings);
+    settingsWin.webContents.send("hud:tab", tab);
   });
   settingsWin.on("closed", () => (settingsWin = null));
-}
-
-function openHistory() {
-  if (historyWin && !historyWin.isDestroyed()) {
-    historyWin.show();
-    historyWin.focus();
-    return;
-  }
-  historyWin = new BrowserWindow({
-    width: 560,
-    height: 640,
-    title: "Multi-Claude HUD — Activity",
-    icon: appIcon(),
-    resizable: true,
-    fullscreenable: false,
-    backgroundColor: "#0e1116",
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
-  });
-  historyWin.setMenuBarVisibility(false);
-  historyWin.loadFile(path.join(__dirname, "history.html"), {
-    query: { hub: HUB },
-  });
-  historyWin.once("ready-to-show", () =>
-    historyWin.webContents.send("hud:settings", settings)
-  );
-  historyWin.on("closed", () => (historyWin = null));
 }
 
 // ---- Tray -----------------------------------------------------------------
@@ -457,8 +430,10 @@ function buildTray() {
   }));
 
   const menu = Menu.buildFromTemplate([
-    { label: "Settings…", click: openSettings },
-    { label: "Activity history…", click: openHistory },
+    // Arrow functions: a menu click passes (menuItem, window, event), which
+    // must not land in openSettings' `tab` parameter.
+    { label: "Settings…", click: () => openSettings("settings") },
+    { label: "Report…", click: () => openSettings("report") },
     { type: "separator" },
     { label: "Favorites (pin to top)", submenu: favItems },
     { label: "Sort by", submenu: sortItems },
@@ -915,7 +890,17 @@ ipcMain.on("hud:sessions", (_e, list) => {
   if (settingsWin && !settingsWin.isDestroyed())
     settingsWin.webContents.send("hud:sessions", sessionCache);
 });
-ipcMain.on("hud:openSettings", openSettings);
+ipcMain.on("hud:openSettings", (_e, tab) => openSettings(tab));
+
+// Report tab: time per state per terminal over the last `rangeMs` (clamped to
+// one minute .. the retention window). Terminals live right now accrue time up
+// to this moment.
+ipcMain.handle("hud:report", (_e, rangeMs) => {
+  const ms = Math.min(Math.max(Number(rangeMs) || 3_600_000, 60_000), 370 * 86_400_000);
+  if (!activity) return { from: Date.now() - ms, to: Date.now(), since: Date.now(), rows: [] };
+  const live = new Set(((net && net.snapshot()) || []).map((s) => s.id));
+  return activity.report(ms, live);
+});
 
 // ---- Lifecycle ------------------------------------------------------------
 
@@ -938,8 +923,10 @@ app.whenReady().then(async () => {
 // we instead run the event-source engine, which receives Claude Code hook
 // events over a loopback port — scanning is not permitted there.
 async function initNet() {
+  await initActivity();
   const onData = (msg) => {
     if (win && !win.isDestroyed()) win.webContents.send("hud:data", msg);
+    recordActivity(msg);
   };
   try {
     if (USE_EVENTS) {
@@ -955,6 +942,48 @@ async function initNet() {
     net.start();
   } catch (e) {
     console.error("data engine failed to start:", e?.message || e);
+  }
+}
+
+// ---- Activity log (Report tab) --------------------------------------------
+// Every terminal state change is appended to activity.jsonl in userData (kept a
+// year). See lib/activity-log.mjs.
+
+let activity = null;
+
+async function initActivity() {
+  try {
+    const { createActivityLog } = await import(
+      pathToFileURL(path.join(__dirname, "..", "lib", "activity-log.mjs")).href
+    );
+    const dir = app.getPath("userData");
+    activity = createActivityLog({
+      file: path.join(dir, "activity.jsonl"),
+      heartbeatFile: path.join(dir, "activity-heartbeat.json"),
+    });
+    activity.load();
+    activity.beat();
+    setInterval(() => activity.beat(), 60_000).unref?.();
+    app.on("before-quit", () => activity.beat());
+    // Once the engine has had time to report every live terminal (local scan,
+    // WSL, LAN peers), close out terminals that ended while we were off.
+    setTimeout(() => {
+      const live = new Set(((net && net.snapshot()) || []).map((s) => s.id));
+      activity.sweep(live);
+    }, 20_000).unref?.();
+  } catch (e) {
+    activity = null; // the overlay still works; the report just stays empty
+    console.error("activity log unavailable:", e?.message || e);
+  }
+}
+
+function recordActivity(msg) {
+  if (!activity || !msg) return;
+  try {
+    if (msg.type === "update") activity.observe(msg.session);
+    else if (msg.type === "remove") activity.end(msg.id);
+  } catch {
+    /* never let logging break the overlay */
   }
 }
 

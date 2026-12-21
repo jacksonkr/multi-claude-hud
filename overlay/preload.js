@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld("hud", {
   // tray's Favorites submenu and the settings window can show them.
   sendSessions: (list) => ipcRenderer.send("hud:sessions", list),
   openSettings: () => ipcRenderer.send("hud:openSettings"),
+  // Dashboard: the main process asks the window to show a tab
+  // ("settings" | "report") when it's opened from the tray.
+  onTab: (cb) => ipcRenderer.on("hud:tab", (_e, tab) => cb(tab)),
+  // Report tab: time per state per terminal over the last `rangeMs`.
+  // Resolves { from, to, since, rows: [{ id, name, host, parked, active,
+  // green, yellow, bg, red, alive }] } (durations in ms).
+  report: (rangeMs) => ipcRenderer.invoke("hud:report", rangeMs),
   // Bring a local terminal to the foreground by its claude pid (switches
   // virtual desktop + gives keyboard focus). Resolves true on success, false
   // when there's no focusable window (the renderer then shakes the item).

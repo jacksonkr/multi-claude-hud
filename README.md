@@ -179,17 +179,25 @@ sound** (a chime when a light changes — off, any change, on-stop, or on-red),
 LAN sharing, and a list of every terminal you can ★ to favorite. All settings
 persist in the app's user-data folder.
 
-## Activity history
+## Report
 
-The hub keeps a persistent log (`history.jsonl`, ~8 days) of every terminal's
-working↔idle transitions. Open **Activity history…** from the tray for a window
-with a slider from **1 hour up to 1 week**: each terminal shows a green/yellow/red
-bar and totals for how long it was alive, working (green), idle (yellow), and
-idle past the red threshold (red) within the chosen window.
+The overlay's window has two tabs, **Settings** and **Report** (tray →
+**Report…** opens it straight on the report). The report shows how long each
+Claude terminal spent in each state (**working**, **waiting on you**,
+**background task** — idle with a shell still running — and **idle**) over the
+last **1 hour, 12 hours, day, week, month, or year**, either as **Numbers** (a
+table with each state's time and share) or as a **Graph** (one stacked bar per
+terminal on a shared time axis; hover a segment for its exact time).
 
-Only transitions are logged; the yellow/red split is derived at view time, so it
-honours whatever red-threshold you've set. History survives hub restarts and
-covers every machine the hub sees.
+The overlay records every state change to `activity.jsonl` in its user-data
+folder, on this computer only, and keeps a year of it. Changes are timestamped
+from Claude's own status times, so time while the overlay was closed is still
+attributed correctly; terminals that ended while it was closed are closed out
+at the overlay's last heartbeat. The report notes when recording started if
+that falls inside the chosen range.
+
+The hub (`server.js`) keeps its own separate ~8-day log (`history.jsonl`),
+served at `GET /history?windowMs=…`.
 
 > The icon is generated (dependency-free) by `node overlay/make-icon.mjs` →
 > `overlay/icon.png`; it already ships in the repo.

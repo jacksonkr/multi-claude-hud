@@ -27,6 +27,13 @@ test("green=working, yellow=waiting, red=idle time within the window", () => {
   assert.equal(r.alive, 700 * S);
 });
 
+test("bg (idle with a shell still running) is its own bucket, not idle", () => {
+  const events = [ev(0, "idle"), ev(100 * S, "bg"), ev(250 * S, "idle")];
+  const r = agg(events, 0, 400 * S, true);
+  assert.equal(r.bg, 150 * S);
+  assert.equal(r.red, 250 * S); // 0..100 + 250..400
+});
+
 test("window clipping only counts time inside the window", () => {
   const events = [ev(0, "working"), ev(100 * S, "idle")];
   const r = agg(events, 200 * S, 700 * S, true);
