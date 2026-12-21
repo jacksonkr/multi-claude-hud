@@ -115,3 +115,32 @@ export function orderSessions(list, settings = {}) {
   const rest = all.filter((s) => !isFav(s) && !s.bg).sort(cmp);
   return [...favs, ...watched, ...rest];
 }
+
+// A background fork (the job a session parked) rides directly below the session
+// that parked it, as a half-size sub-chip, instead of taking its own place in
+// the sort. Pairing: parent.parkedJobId === fork.jobId on the same host; a
+// parent must itself be a regular session (not a fork). Takes the already
+// ordered, visible list and returns it with each fork moved under its parent,
+// plus a fork-id -> parent-id map. A fork whose parent isn't visible keeps its
+// own place as a regular chip.
+export function attachForks(list) {
+  const parentOf = new Map();
+  for (const f of list) {
+    if (!f.parked || !f.jobId) continue;
+    const p = list.find((x) => x !== f && !x.parked && x.host === f.host && x.parkedJobId === f.jobId);
+    if (p) parentOf.set(f.id, p.id);
+  }
+  const forksOf = new Map(); // parent id -> its forks, in list order
+  for (const f of list) {
+    const pid = parentOf.get(f.id);
+    if (!pid) continue;
+    if (!forksOf.has(pid)) forksOf.set(pid, []);
+    forksOf.get(pid).push(f);
+  }
+  const ordered = [];
+  for (const s of list) {
+    if (parentOf.has(s.id)) continue; // placed under its parent instead
+    ordered.push(s, ...(forksOf.get(s.id) || []));
+  }
+  return { ordered, parentOf };
+}

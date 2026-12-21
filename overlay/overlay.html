@@ -253,6 +253,27 @@
         opacity: 0.6;
       }
 
+      /* A background fork shown under the session that parked it: a half-size
+         chip tucked directly below its parent (clicking it acts on the parent).
+         `zoom` halves the whole chip, layout included; the panel's hover zoom
+         brings its text back up to a readable size. Lengths below are in the
+         zoomed space, so they land at half their written value. */
+      .chip.sub {
+        zoom: 0.5;
+        margin-top: -8px; /* pull it up snug under the parent */
+      }
+      .chip.sub .proj,
+      .chip.sub .star {
+        display: none; /* same machine / favorite as the parent just above */
+      }
+      /* Center the small light under the parent's light. */
+      body.a-right .chip.sub {
+        margin-right: 25px;
+      }
+      body.a-left .chip.sub {
+        margin-left: 23px;
+      }
+
       .empty {
         order: 9999;
         font-size: 10px;
@@ -274,7 +295,7 @@
       </div>
     </div>
     <script type="module">
-      import { keyOf, labelOf, colorOf, idleLabel, orderSessions, panOffset } from "./shared.mjs";
+      import { keyOf, labelOf, colorOf, idleLabel, orderSessions, attachForks, panOffset } from "./shared.mjs";
 
       const params = new URLSearchParams(location.search);
       const HUB = params.get("hub") || "http://localhost:4500";
@@ -475,8 +496,18 @@
       }
 
       // Grouping + ordering lives in shared.mjs (also used by the test suite).
-      const sortedIds = () =>
-        orderSessions([...sessions.values()], settings).map((s) => s.id);
+      // Background forks are then moved directly under the session that parked
+      // them; parentOf (fork id -> parent id) is refreshed every render and used
+      // to style those forks as sub-chips and to make clicking one act on its
+      // parent.
+      let parentOf = new Map();
+      const sortedIds = () => {
+        const { ordered, parentOf: map } = attachForks(
+          orderSessions([...sessions.values()], settings)
+        );
+        parentOf = map;
+        return ordered.map((s) => s.id);
+      };
 
       function render() {
         const order = sortedIds();
@@ -521,6 +552,7 @@
           v.chip.style.order = String(i); // reorder via flexbox, not DOM moves
           v.chip.title = `${s.host || ""} — ${s.project || ""} (${s.activity || ""})`;
           v.chip.classList.toggle("parked", !!s.parked); // fade backgrounded jobs
+          v.chip.classList.toggle("sub", parentOf.has(id)); // half-size, under its parent
 
           // Primary label = the session's own name (or project); secondary =
           // the machine, so several terminals on one box stay distinguishable.
@@ -535,12 +567,15 @@
             const first = v.color === null;
             v.color = color; // logical target; swapped onto the light below
             if (first) {
-              // First paint: no blink. Seed the timer from the best known
-              // anchor so a terminal that was already idle/working before the
-              // overlay launched shows a sensible elapsed time.
+              // First paint: no blink. Seed the timer from when the session
+              // actually entered its current status (statusSince), so a
+              // terminal that was already working/idle before the overlay
+              // launched shows its real elapsed time. Sources without
+              // statusSince (the event-mode hub) fall back to the old anchors.
               v.light.classList.add(color);
               v.stateSince =
-                color === "green" ? now() : s.lastWorkingAt || s.startedAt || now();
+                s.statusSince ||
+                (color === "green" ? now() : s.lastWorkingAt || s.startedAt || now());
             } else if (!v.blinking) {
               // Blink the current light twice, THEN reveal the new color. The
               // timer FREEZES during the blink (held at the finished state's
@@ -837,9 +872,17 @@
         // running on THIS machine (switch desktop + keyboard focus); if it's on
         // another machine, or has no focusable window, the chip shakes instead.
         // A double-click hides the panel, same as clicking off the list.
-        const chipEl = el && el.closest(".chip");
+        let chipEl = el && el.closest(".chip");
         if (chipEl && chipEl.dataset.id) {
-          const id = chipEl.dataset.id;
+          let id = chipEl.dataset.id;
+          // A background fork's half-size sub-chip acts exactly like its
+          // parent's chip (focus, shake, double-click), since the fork has no
+          // terminal window of its own and the parent's window is VOID's home.
+          const parentId = parentOf.get(id);
+          if (parentId && views.has(parentId)) {
+            id = parentId;
+            chipEl = views.get(parentId).chip;
+          }
           const t = Date.now();
           const isDouble = lastChipClick.id === id && t - lastChipClick.t < 350;
           lastChipClick = isDouble ? { id: null, t: 0 } : { id, t };

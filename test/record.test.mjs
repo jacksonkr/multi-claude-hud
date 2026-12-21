@@ -39,6 +39,24 @@ test("a session that parked its work is not shown as working", () => {
   assert.equal(working.status, "working");
 });
 
+test("toRecord carries the job-link ids (parent.parkedJobId === fork.jobId)", () => {
+  const fork = toRecord({ sessionId: "f", cwd: "/x", status: "idle", jobId: "job1", startedAt: 1 }, { host: "h" }, 100);
+  const parent = toRecord({ sessionId: "p", cwd: "/x", status: "idle", parkedJobId: "job1", startedAt: 1 }, { host: "h" }, 100);
+  assert.equal(fork.jobId, "job1");
+  assert.equal(parent.parkedJobId, "job1");
+  assert.equal(parent.parkedJobId, fork.jobId); // the pairing the overlay uses
+});
+
+test("statusSince is when the session entered its status, even while working", () => {
+  // lastWorkingAt is "now" for a working session, so it can't seed a timer;
+  // statusSince keeps the real moment it went busy.
+  const busy = toRecord({ sessionId: "b", cwd: "/x", status: "busy", startedAt: 1, statusUpdatedAt: 400 }, { host: "h" }, 1000);
+  assert.equal(busy.lastWorkingAt, 1000);
+  assert.equal(busy.statusSince, 400);
+  const idle = toRecord({ sessionId: "i", cwd: "/x", status: "idle", startedAt: 1, statusUpdatedAt: 700 }, { host: "h" }, 1000);
+  assert.equal(idle.statusSince, 700);
+});
+
 test("toRecord maps busy/waiting/idle and derives project + lastWorkingAt", () => {
   const now = 1000;
   const work = toRecord({ sessionId: "a", cwd: "/x/api", name: "api", status: "busy", startedAt: 1 }, { host: "h", source: "lan" }, now);
