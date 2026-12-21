@@ -28,6 +28,17 @@ test("toRecord carries the parked flag through", () => {
   assert.equal(normal.parked, false);
 });
 
+test("a session that parked its work is not shown as working", () => {
+  // Claude still reports `busy`, but the work was handed to a background fork.
+  const rec = toRecord({ sessionId: "p", cwd: "/x", status: "busy", bg: true, hasParkedJob: true, startedAt: 1 }, { host: "h" }, 100);
+  assert.equal(rec.status, "idle"); // not "working"
+  assert.equal(rec.bg, false); // the fork is a separate chip, not a child shell
+  assert.equal(rec.activity, "idle");
+  // Without a parked job, a busy session is still working as usual.
+  const working = toRecord({ sessionId: "w", cwd: "/x", status: "busy", startedAt: 1 }, { host: "h" }, 100);
+  assert.equal(working.status, "working");
+});
+
 test("toRecord maps busy/waiting/idle and derives project + lastWorkingAt", () => {
   const now = 1000;
   const work = toRecord({ sessionId: "a", cwd: "/x/api", name: "api", status: "busy", startedAt: 1 }, { host: "h", source: "lan" }, now);
