@@ -116,7 +116,7 @@ CLAUDE_HUD_URL=http://192.168.1.77:4500 npm run overlay
 $env:CLAUDE_HUD_URL="http://192.168.1.77:4500"; npm run overlay
 ```
 
-A small **green-dot tray icon** appears — right-click it to toggle click-through, reload, or quit.
+A small **green-dot tray icon** appears. Right-click it for Settings, Report, sorting, opacity, reload, restart, or quit.
 
 > The overlay only *displays*. To see a machine's terminals you need the
 > **scanner** running on that machine (step 2). One overlay shows everyone.
@@ -133,27 +133,47 @@ A small **green-dot tray icon** appears — right-click it to toggle click-throu
 The "attached subprocess" is meant to be a **navigable background task** (a
 shell/monitor you can open and kill). It's detected as a live child process of
 the Claude session that has been running **longer than ~15s** — so quick
-foreground commands don't trigger it — with MCP servers excluded (Claude always
-keeps those running). It can't perfectly distinguish a backgrounded shell from a
-long-running foreground command, but both are things worth seeing.
+foreground commands don't trigger it — with MCP servers and Claude's own ripgrep
+search server excluded (Claude always keeps those running). It can't perfectly
+distinguish a backgrounded shell from a long-running foreground command, but
+both are things worth seeing.
 
-Lights are steady; a light flashes once only when its state actually changes.
-Over each **yellow** and **red** light the time-in-state is shown as a single
-coarse unit — `10s`, `2m`, `1h`, `1d`, `3w`, `5mo`, `1y` (never compound). A
-light disappears the moment its terminal is closed.
+Lights are steady. When a light's state changes it blinks twice (250 ms off,
+250 ms on) before showing the new state. Over every light is the time it has
+spent in its current state, as a single coarse unit: `10s`, `2m`, `1h`, `1d`,
+`3w`, `5mo`, `1y` (never compound). The timer holds still during the blink and
+restarts at `0s` on the new state. Its start comes from Claude's own status
+time, so it is right even for terminals that were already running when the
+overlay started. A light disappears the moment its terminal is closed.
+
+### Parked background jobs
+
+When a Claude session hands its work off to a background job, Claude runs the
+job as a separate session. The overlay shows that job as a **half-size light
+directly under its parent**, with its title faded to 60%. The job's light
+carries the real status of the work. The parent shows as idle while its work is
+parked. Clicking the half-size light does exactly what clicking the parent does.
+If the parent isn't on screen, the job shows as a normal-size light with a faded
+title.
 
 ## The tray menu (quick-launch)
 
 The app lives in your system tray (HUD icon). **Left-click** it to open Settings;
 **right-click** for the quick menu:
 
-- **Favorites** — ★ any terminal to pin it to the top of the overlay. Favorites
+- **Settings… / Report…**: open the Settings window on either tab (see
+  *Report* below).
+- **Favorites**: ★ any terminal to pin it to the top of the overlay. Favorites
   are remembered by machine + name, so they survive restarts.
-- **Sort others by** — Status (working first), Name, Lifetime (oldest first),
-  or Last active.
-- **Opacity** — quick presets (10–100%); the Settings window has a fine slider.
-- **Opaque on mouse-over** — toggle the hover behavior described below.
-- **Reload / Quit**.
+- **Sort by / Sort order**: Status, Name, Lifetime, or Recently finished, each
+  in either direction (e.g. working first or idle first). Favorites can also
+  keep a manual drag order.
+- **Opacity**: quick presets (10–100%); the Settings window has a fine slider.
+- **Opaque on mouse-over**: toggle the hover behavior described below.
+- **Reload overlay**: redraws the panel only.
+- **Restart**: relaunches the whole app. Use this after updating, because
+  changes to the scanning and recording code only load on a restart.
+- **Quit**.
 
 ### Hovering & click-to-reveal
 
@@ -324,8 +344,9 @@ Layout:
 ```
 server.js          hub: HTTP + SSE + history (run on one machine)
 scanner.js         per-machine presence reporter
-overlay/           Electron overlay (main, preload, renderer, settings, history)
-lib/               pure, unit-tested logic (derive, history, scan)
+overlay/           Electron overlay (main, preload, renderer, settings + report, onboarding)
+lib/               pure, unit-tested logic (derive, history, scan, localscan,
+                   record, activity-log, hub-core, hooks-config, lan, wsl)
 overlay/shared.mjs pure renderer helpers (shared with tests)
 test/              node:test suites
 ```
@@ -348,6 +369,10 @@ the test suite on Linux, macOS, and Windows across Node 20 and 22.
 1. Merge the release-please PR → it tags and publishes a GitHub Release.
 2. The `build-release` workflow then builds installers on each OS and uploads
    them to that Release. (macOS builds are unsigned in CI.)
+
+Microsoft Store and Mac App Store builds come from the separate `build-store`
+workflow once the store signing secrets are set. See
+[docs/DISTRIBUTION.md](./docs/DISTRIBUTION.md).
 
 ## License
 
