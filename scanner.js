@@ -17,13 +17,13 @@ import path from "node:path";
 import http from "node:http";
 import https from "node:https";
 import { fileURLToPath } from "node:url";
-import { getLiveClaudeProcs, readSessions, DEFAULT_SESSIONS_DIR } from "./lib/localscan.mjs";
+import { getLiveClaudeProcs, readSessions, sessionDirs } from "./lib/localscan.mjs";
 import { filterLiveSessions } from "./lib/scan.mjs";
 import { scanAllWsl } from "./lib/wsl.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const SESSIONS_DIR = DEFAULT_SESSIONS_DIR;
+const SESSIONS_DIR = sessionDirs().join(", ");
 const INTERVAL_MS = Number(process.env.CLAUDE_HUD_SCAN_MS || 3000);
 const HOST = process.env.CLAUDE_HUD_NAME || os.hostname();
 const USER = os.userInfo().username;

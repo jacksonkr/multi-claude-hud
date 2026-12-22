@@ -88,7 +88,8 @@ node scanner.js --hub http://192.168.1.77:4500
 ```
 
 It scans `~/.claude/sessions/` every few seconds and reports each live terminal
-to the hub. Give the machine a friendly name (otherwise the hostname is used):
+to the hub. See *Several Claude accounts on one machine* below for how it finds
+terminals that use a different Claude config folder. Give the machine a friendly name (otherwise the hostname is used):
 
 ```bash
 # macOS / Linux
@@ -234,6 +235,8 @@ served at `GET /history?windowMs=…`.
 - `CLAUDE_HUD_NAME` — friendly machine name shown under each light
 - `CLAUDE_HUD_SCAN_MS` — how often to scan for sessions (default `3000`)
 - `CLAUDE_HUD_DEBUG` — set to log how many sessions were reported each cycle
+- `CLAUDE_HUD_CONFIG_DIRS` — extra Claude config folders to read sessions from
+  (the overlay reads it too; see *Several Claude accounts on one machine*)
 
 **Overlay** (`npm run overlay`) — most of these are now adjustable live from the
 tray/Settings and persisted; the env vars only seed the **first run**:
@@ -254,7 +257,28 @@ tray/Settings and persisted; the env vars only seed the **first run**:
 
 - This is meant for a **trusted LAN**. There's no auth; anyone who can reach the port can view the HUD and post sessions. Don't expose it to the public internet.
 - All state is in memory — restart the hub and it repopulates on the scanners' next cycle (a few seconds).
-- The scanner is read-only: it never touches your Claude sessions, only reads `~/.claude/sessions/` and process metadata.
+- The scanner is read-only: it never touches your Claude sessions, only reads the `sessions/` folders of your Claude config dirs and process metadata.
+
+## Several Claude accounts on one machine
+
+If you run separate Claude accounts by pointing `CLAUDE_CONFIG_DIR` at different
+folders (for example a `claude-acme` launcher that uses `~/.claude-acme`), each
+of those terminals writes its session file inside its own folder. The overlay
+and scanner read all of them on every scan:
+
+- `~/.claude/sessions` (the default),
+- `$CLAUDE_CONFIG_DIR/sessions`, if it's set where the overlay/scanner runs,
+- every `~/.claude-*` folder that has a `sessions/` folder (also `~/.claude_*`
+  and `~/.claude.*`), so per-account folders in your home folder are found with
+  no setup,
+- any extra config folders listed in `CLAUDE_HUD_CONFIG_DIRS` (separated by `;`
+  on Windows, `:` elsewhere), for config folders outside your home folder.
+
+A new account folder is picked up on the next scan, without a restart.
+
+The Mac App Store build is the exception: it finds terminals through hooks in
+`~/.claude/settings.json`, so it only sees terminals that use the default
+`~/.claude` folder.
 
 ## LAN sharing (secure, opt-in)
 
