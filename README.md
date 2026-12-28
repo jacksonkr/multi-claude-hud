@@ -396,7 +396,13 @@ the test suite on Linux, macOS, and Windows across Node 20 and 22.
 
 Microsoft Store and Mac App Store builds come from the separate `build-store`
 workflow once the store signing secrets are set. See
-[docs/DISTRIBUTION.md](./docs/DISTRIBUTION.md).
+[docs/DISTRIBUTION.md](./docs/DISTRIBUTION.md) for the build and signing steps,
+and [docs/STORE_LISTING.md](./docs/STORE_LISTING.md) for the listing text.
+
+## Privacy
+
+Everything stays on your computers: no account, no analytics, nothing sent to
+any server. See the [privacy policy](./docs/PRIVACY.md).
 
 ## License
 
