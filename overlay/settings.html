@@ -181,7 +181,8 @@
       .rp-table th:not(:first-child) { width: 82px; }
       .rp-table th:first-child, .rp-table td:first-child { text-align: left; padding-left: 0; }
       .rp-table th:last-child, .rp-table td:last-child { padding-right: 0; }
-      .rp-table td:first-child .rp-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rp-nm { display: flex; align-items: baseline; min-width: 0; }
+      .rp-nmtxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
       .rp-table td {
         text-align: right;
         padding: 8px 4px;
@@ -197,7 +198,7 @@
       .rp-nm { font-weight: 700; }
       .rp-sub { color: var(--muted); font-size: 10.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .rp-live { color: var(--green); }
-      .rp-tag { color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 9.5px; margin-left: 4px; font-weight: 400; }
+      .rp-tag { color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 9.5px; margin-left: 4px; font-weight: 400; flex: none; white-space: nowrap; }
 
       /* Graph view: one stacked bar per terminal on a shared time axis, so a
          bar's length is real time, out of the selected range. */
@@ -207,7 +208,6 @@
       .rp-head :last-child { text-align: right; }
       .rp-row { align-items: center; padding: 6px 0; position: relative; z-index: 1; }
       .rp-row .lbl { min-width: 0; }
-      .rp-row .lbl .rp-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .rp-track { position: relative; height: 14px; }
       .rp-bar { position: absolute; left: 0; top: 0; bottom: 0; display: flex; gap: 2px; }
       .rp-segm { position: relative; height: 100%; flex: 0 0 auto; outline: none; }
@@ -255,7 +255,7 @@
         machine (and any running <b>WSL</b> distros) every few seconds; turn on
         <b>LAN sharing</b> below — with the same Network key on each device — to
         see terminals across your machines. A <b>hub</b> is optional (for
-        cross-subnet aggregation and history).
+        machines on different subnets).
       </div>
       <div style="margin-top: 12px">
         <div class="legend-row"><span class="dot" style="background:#2ecc40"></span> <span><b>Working</b> — actively thinking or running a tool (incl. a monitor)</span></div>
@@ -264,10 +264,12 @@
         <div class="legend-row"><span class="dot" style="background:#ff3b30"></span> <span><b>Idle</b> — finished, nothing pending</span></div>
       </div>
       <div class="hint">
-        The number over a light shows how long it's been in that state (waiting /
-        idle) or how long the subprocess has been running (split). Favorites (★)
-        pin to the top. Hover the panel to bring it forward; click a light to see
-        behind it; click the “CLAUDE” header to collapse.
+        The number on a light is how long it has been in its current state; a
+        light blinks twice when the state changes. A half-size light under
+        another is a job that terminal parked in the background. Favorites (★)
+        pin to the top. Hover the panel to bring it forward; click a light to
+        jump to that terminal; click elsewhere on the panel to see behind it;
+        click the “CLAUDE” header to collapse.
       </div>
     </div>
 
@@ -789,7 +791,8 @@
         // Name cell: name (+ "bg job" tag) over host (+ live marker).
         function instanceCell(r) {
           const box = el("div");
-          const nm = el("div", "rp-nm", r.name || "claude");
+          const nm = el("div", "rp-nm");
+          nm.appendChild(el("span", "rp-nmtxt", r.name || "claude"));
           if (r.parked) nm.appendChild(el("span", "rp-tag", "bg job"));
           box.appendChild(nm);
           const sub = el("div", "rp-sub");
