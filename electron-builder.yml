@@ -19,6 +19,7 @@ files:
   - overlay/**/*
   - lib/**/*
   - scan-emit.mjs
+  - hook-report.js
   - package.json
 
 win:
