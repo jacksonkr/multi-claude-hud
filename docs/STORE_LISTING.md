@@ -141,17 +141,26 @@ characters):
 
 ## Screenshots
 
-Take these from a real session with several terminals in different states.
-Use project names you're happy to make public.
+Generate them with:
 
-| # | Shot | Notes |
+```bash
+npm run screenshots
+```
+
+This renders the app's real overlay and Settings/Report pages offscreen, fed
+with sample terminals (fictional project names), places them on a desktop
+backdrop with a caption, and writes them to `store-screenshots/` (git-ignored):
+`mac-1..5.png` at 2880×1800 and `ms-1..5.png` at 3840×2160. Rerun it after UI
+changes. The generator lives in `tools/store-shots/`, where the sample data
+(`preload.cjs`) and captions (`compose.cjs`) can be edited.
+
+| # | Shot | Caption |
 |---|---|---|
-| 1 | The overlay in the corner over a normal desktop, 4–6 lights in mixed states | Main image |
-| 2 | Hovered: panel zoomed to 2× with names readable | Shows the hover zoom |
-| 3 | Report tab, Graph view, Week range | Shows the chart |
-| 4 | Report tab, Numbers view | Table view |
-| 5 | Settings tab | Opacity, placement, sounds |
-| 6 | A parked background job as a half-size light under its parent | Optional |
+| 1 | The overlay over a desktop, 7 lights in mixed states, including a parked job | Every Claude Code terminal, at a glance |
+| 2 | Hovered: panel zoomed to 2× | Hover to zoom. Click to jump. |
+| 3 | Report tab, Graph view, Week | See where the time went |
+| 4 | Report tab, Numbers view, Week | Exact numbers for any range |
+| 5 | Settings tab | Make it yours |
 
 Sizes:
 

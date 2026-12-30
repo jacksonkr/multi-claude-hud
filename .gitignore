@@ -17,3 +17,4 @@ build/embedded.provisionprofile
 .env.*
 .DS_Store
 Thumbs.db
+store-screenshots/

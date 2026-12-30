@@ -355,6 +355,7 @@ No build step and no runtime dependencies — everything uses Node built-ins
 npm test          # unit + integration tests (node --test)
 npm run check     # node --check every source file
 npm run icon      # regenerate the icons
+npm run screenshots # regenerate the store screenshots (store-screenshots/)
 npm run dist      # build an installer for the current OS into dist/
 ```
 

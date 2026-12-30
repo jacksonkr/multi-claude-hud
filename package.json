@@ -36,6 +36,7 @@
     "scan": "node scanner.js",
     "overlay": "electron overlay",
     "icon": "node overlay/make-icon.mjs",
+    "screenshots": "node tools/store-shots/run.mjs",
     "dist": "npm run icon && electron-builder",
     "dist:publish": "npm run icon && electron-builder --publish always",
     "autostart": "node autostart.mjs",
