@@ -57,7 +57,7 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         run: |
           npm run icon
-          npx electron-builder --mac dmg \
+          npx electron-builder --mac dmg --publish never \
             --config.mac.hardenedRuntime=true \
             --config.mac.gatekeeperAssess=false \
             --config.mac.entitlements=build/entitlements.mac.plist \
@@ -104,7 +104,7 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         run: |
           npm run icon
-          npx electron-builder --mac mas
+          npx electron-builder --mac mas --publish never
       - uses: actions/upload-artifact@v4
         if: steps.gate.outputs.ready == 'true'
         with:
@@ -141,7 +141,7 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         run: |
           npm run icon
-          npx electron-builder --win appx `
+          npx electron-builder --win appx --publish never `
             --config.appx.identityName="$env:APPX_IDENTITY_NAME" `
             --config.appx.publisher="$env:APPX_PUBLISHER" `
             --config.appx.publisherDisplayName="$env:APPX_PUBLISHER_DISPLAY_NAME"
