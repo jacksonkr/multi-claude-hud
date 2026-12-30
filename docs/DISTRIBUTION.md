@@ -42,8 +42,11 @@ So the Mac App Store build runs in **event mode** instead (Electron sets
   `temporary-exception.apple-events` entitlements (review often questions
   them), so the store build has no Apple Events entitlement and a click on a
   light just shakes it. The notarized DMG keeps click-to-focus.
-- `ITSAppUsesNonExemptEncryption` is `false` (no encryption of its own), so App
-  Store Connect doesn't ask the export-compliance question per build.
+- `ITSAppUsesNonExemptEncryption` is `false` in the store build only (set in
+  `scripts/afterPack.cjs`): the LAN code with AES-256-GCM (`lib/lan.mjs`,
+  loaded only via `overlay/net.mjs`) is excluded from that package, so it has
+  no encryption of its own. The DMG and Windows builds keep LAN encryption and
+  don't carry the key.
 - `build/embedded.provisionprofile` must be world-readable (644) when building
   locally, or Apple rejects the package (ITMS-90255).
 

@@ -61,9 +61,6 @@ mac:
     NSAppleEventsUsageDescription: >-
       Multi-Claude HUD uses Terminal automation to bring the terminal you click
       on the HUD to the front. You can decline; status monitoring still works.
-    # The app has no encryption of its own (it only talks to itself over
-    # local http), so App Store Connect needn't ask on every upload.
-    ITSAppUsesNonExemptEncryption: false
 
 # Mac App Store build. Produced only by the build-store workflow via
 # `electron-builder --mac mas` (NOT in mac.target, so Developer-ID dmg/zip
@@ -72,6 +69,15 @@ mac:
 # and docs/DISTRIBUTION.md). Requires 3rd-Party Mac Developer certs and an
 # embedded provisioning profile, injected from secrets at build time.
 mas:
+  # The sandboxed build never loads the scan/LAN engine (net.mjs, and lan.mjs,
+  # the only code with encryption), so leave both out. These patterns are
+  # added to the top-level files list. Its Info.plist tweaks
+  # (ITSAppUsesNonExemptEncryption, no Apple Events string) are made in
+  # scripts/afterPack.cjs, because electron-builder reads extendInfo only from
+  # mac:, not mas:.
+  files:
+    - "!overlay/net.mjs"
+    - "!lib/lan.mjs"
   entitlements: build/entitlements.mas.plist
   entitlementsInherit: build/entitlements.mas.inherit.plist
   provisioningProfile: build/embedded.provisionprofile
