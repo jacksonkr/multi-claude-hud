@@ -2,22 +2,25 @@
 // (fictional) terminals, so the real overlay/settings pages render as in use.
 const { contextBridge, ipcRenderer } = require("electron");
 
+// "--shots-mas" (Mac App Store shots): the sandboxed build shows only this
+// Mac's terminals and has no LAN sharing, so use one host and report sandboxed.
+const MAS = process.argv.includes("--shots-mas");
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const now = Date.now();
 
 const settings = {
   opacity: 1, hoverOpaque: true, hoverZoom: 200, baseScale: 100, align: "right", vPos: "top",
   sortMode: "status", sortDir: "desc", favManual: false, soundMode: "waiting", soundScope: "all",
-  soundVolume: 80, favorites: ["studio-mac::api-server"], hidden: [], lanMode: "all",
+  soundVolume: 80, favorites: [(MAS ? "macbook" : "studio-mac") + "::api-server"], hidden: [], lanMode: MAS ? "off" : "all",
   lanKey: "", redMinutes: 10,
 };
 
-const S = (id, name, host, status, since, extra = {}) => ({
+const S = (id, name, host0, status, since, extra = {}) => { const host = MAS ? "macbook" : host0; return {
   id, pid: 1000 + id.length, host, user: "dev", cwd: "/Users/dev/code/" + name, project: name, name,
   platform: host === "desktop" ? "win32" : "darwin", status, bg: false, parked: false, jobId: "",
   parkedJobId: "", activity: status, source: "local", startedAt: now - 5 * DAY, updatedAt: now,
   lastWorkingAt: status === "working" ? now : now - since, statusSince: now - since, ...extra,
-});
+}; };
 const SESSIONS = [
   S("a", "api-server", "studio-mac", "working", 4 * MIN),
   S("b", "web-app", "studio-mac", "waiting", 38_000),
@@ -56,10 +59,11 @@ contextBridge.exposeInMainWorld("hud", {
       from: to - ms, to, since: to - ms,
       rows: ROWS.map((r, i) => {
         const [g, y, b, d] = r.f.map((x) => Math.round(x * ms));
-        return { id: "r" + i, name: r.name, host: r.host, parked: !!r.parked, active: r.active, green: g, yellow: y, bg: b, red: d, alive: g + y + b + d };
+        return { id: "r" + i, name: r.name, host: MAS ? "macbook" : r.host, parked: !!r.parked, active: r.active, green: g, yellow: y, bg: b, red: d, alive: g + y + b + d };
       }),
     });
   },
+  onboardingState: () => Promise.resolve({ needed: false, sandboxed: MAS, hasAccess: true, hooksInstalled: true }),
   activate: () => Promise.resolve(true),
   activateTty: () => Promise.resolve(true),
 });

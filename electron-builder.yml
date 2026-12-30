@@ -61,6 +61,9 @@ mac:
     NSAppleEventsUsageDescription: >-
       Multi-Claude HUD uses Terminal automation to bring the terminal you click
       on the HUD to the front. You can decline; status monitoring still works.
+    # The app has no encryption of its own (it only talks to itself over
+    # local http), so App Store Connect needn't ask on every upload.
+    ITSAppUsesNonExemptEncryption: false
 
 # Mac App Store build. Produced only by the build-store workflow via
 # `electron-builder --mac mas` (NOT in mac.target, so Developer-ID dmg/zip

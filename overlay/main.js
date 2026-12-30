@@ -488,6 +488,10 @@ function buildTray() {
 // Returns a Promise<boolean>: true only when a window was focused.
 function activateTerminal(pid) {
   return new Promise((resolve) => {
+    // The sandboxed Mac App Store build can't script Terminal (that would need
+    // temporary-exception entitlements), so click-to-focus is off there and
+    // the chip shakes like any other unfocusable session.
+    if (SANDBOXED) return resolve(false);
     const n = Number(pid);
     if (!Number.isInteger(n) || n <= 0) return resolve(false);
     if (process.platform === "darwin") return activateMac(n, resolve);
@@ -864,7 +868,7 @@ ipcMain.handle("hud:get", () => settings);
 ipcMain.handle("hud:activate", (_e, pid) => activateTerminal(pid));
 ipcMain.handle("hud:activateTty", (_e, tty) =>
   new Promise((resolve) => {
-    if (process.platform !== "darwin") return resolve(false);
+    if (process.platform !== "darwin" || SANDBOXED) return resolve(false);
     const t = String(tty || "").trim();
     if (!t) return resolve(false);
     const dev = t.startsWith("/dev/") ? t : "/dev/" + t;

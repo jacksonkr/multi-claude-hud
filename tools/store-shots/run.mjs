@@ -27,6 +27,7 @@ const run = (script, ...args) =>
     .forEach((l) => console.log(l));
 
 run("capture.cjs");
+run("capture.cjs", "mas"); // Mac App Store variant: one Mac, no LAN sharing
 // One process per shot: reloading the overlay page in a second window of the
 // same process fails intermittently, and a fresh process is cheap.
 for (const tag of ["mac", "ms"]) for (const n of [1, 2, 3, 4, 5]) run("compose.cjs", tag, String(n));

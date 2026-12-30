@@ -38,9 +38,14 @@ So the Mac App Store build runs in **event mode** instead (Electron sets
 - **Local only:** the sandboxed build does no LAN sharing or WSL pass-through,
   so it never shows another machine's terminals. (The notarized DMG and the
   Windows build keep the opt-in, passphrase-encrypted LAN sharing.)
-- Click-to-focus is **best-effort**: the hook reports the session's `tty`, and
-  the app focuses that Terminal.app tab via Apple Events. macOS prompts for
-  Automation permission on first use; if declined, status still works.
+- **No click-to-focus:** scripting Terminal from the sandbox would need
+  `temporary-exception.apple-events` entitlements (review often questions
+  them), so the store build has no Apple Events entitlement and a click on a
+  light just shakes it. The notarized DMG keeps click-to-focus.
+- `ITSAppUsesNonExemptEncryption` is `false` (no encryption of its own), so App
+  Store Connect doesn't ask the export-compliance question per build.
+- `build/embedded.provisionprofile` must be world-readable (644) when building
+  locally, or Apple rejects the package (ITMS-90255).
 
 **Requirement:** the installed hooks run `node "<bundled hook-report.js>"`, so
 the user needs `node` on their `PATH`. Claude Code users already do.

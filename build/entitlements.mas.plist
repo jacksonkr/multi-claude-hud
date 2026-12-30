@@ -13,10 +13,6 @@
   <key>com.apple.security.network.client</key>
   <true/>
 
-  <!-- Send Apple Events to Terminal.app for click-to-focus (best-effort; the
-       user is prompted the first time and may decline). -->
-  <key>com.apple.security.automation.apple-events</key>
-  <true/>
 
   <!-- The user selects their ~/.claude folder once so we can install the status
        hooks, and we persist an app-scoped security-scoped bookmark to reopen it

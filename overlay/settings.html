@@ -102,6 +102,7 @@
       .term .host { color: var(--muted); font-size: 11px; margin-left: auto; }
       .term .hide { cursor: pointer; font-size: 13px; margin-left: 10px; opacity: 0.6; user-select: none; transition: opacity 0.15s, transform 0.1s; }
       .term .hide:hover { opacity: 1; transform: scale(1.15); }
+      [hidden] { display: none !important; }
       .term.hidden { opacity: 0.45; }
       .term.hidden .name { text-decoration: line-through; }
       .term-section { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 12px 0 4px; }
@@ -250,7 +251,12 @@
 
     <div class="group">
       <div class="title">About &amp; what the lights mean</div>
-      <div class="about">
+      <div class="about" id="aboutStore" hidden>
+        The overlay shows a <b>light per Claude Code terminal</b> on this Mac.
+        Small hooks in Claude Code's settings report each terminal's status to
+        the app; nothing leaves your Mac.
+      </div>
+      <div class="about" id="aboutFull">
         The overlay shows a <b>light per Claude Code terminal</b>. It scans this
         machine (and any running <b>WSL</b> distros) every few seconds; turn on
         <b>LAN sharing</b> below — with the same Network key on each device — to
@@ -267,8 +273,8 @@
         The number on a light is how long it has been in its current state; a
         light blinks twice when the state changes. A half-size light under
         another is a job that terminal parked in the background. Favorites (★)
-        pin to the top. Hover the panel to bring it forward; click a light to
-        jump to that terminal; click elsewhere on the panel to see behind it;
+        pin to the top. Hover the panel to bring it forward;<span class="focus-only"> click a light to
+        jump to that terminal;</span> click elsewhere on the panel to see behind it;
         click the “CLAUDE” header to collapse.
       </div>
     </div>
@@ -370,7 +376,7 @@
       <div class="hint" id="sortHint"></div>
     </div>
 
-    <div class="group">
+    <div class="group" id="lanGroup">
       <div class="title">LAN sharing (secure, opt-in)</div>
       <div class="row">
         <label class="lbl">Mode</label>
@@ -700,6 +706,16 @@
         sessions = Array.isArray(list) ? list : [];
         renderTerminals();
       });
+      // The sandboxed Mac App Store build has no LAN sharing, hub or
+      // click-to-focus, so hide what doesn't apply there.
+      window.__applyStoreBuild = () => {
+        $("aboutFull").hidden = true;
+        $("aboutStore").hidden = false;
+        $("lanGroup").hidden = true;
+        document.querySelectorAll(".focus-only").forEach((e) => (e.hidden = true));
+      };
+      if (window.hud.onboardingState)
+        window.hud.onboardingState().then((st) => st && st.sandboxed && window.__applyStoreBuild()).catch(() => {});
       window.hud.getSettings().then((s) => {
         settings = { ...settings, ...s };
         renderControls();

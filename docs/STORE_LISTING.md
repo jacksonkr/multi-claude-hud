@@ -39,8 +39,7 @@ HUD"** avoids the issue entirely.
 **Promotional text** (170 max):
 
 > See every Claude Code terminal at a glance: green while it works, yellow
-> when it needs you, red when it's done. Click a light to jump to that
-> terminal.
+> when it needs you, red when it's done, with a timer on every light.
 
 **Keywords** (100 max, comma separated, no spaces needed):
 
@@ -61,7 +60,6 @@ claude code,terminal,status,overlay,hud,ai agent,developer,monitor,productivity
 >
 > Each light shows how long that terminal has been in its current state, and
 > blinks when the state changes, so you notice the moment a terminal needs you.
-> Click a light to bring that terminal to the front.
 >
 > The panel lets clicks pass through to whatever is behind it. Move the mouse
 > near it and it becomes fully visible and zooms in. Pin favorite terminals to
@@ -99,8 +97,11 @@ claude code,terminal,status,overlay,hud,ai agent,developer,monitor,productivity
 > machines.
 > • User-selected file access + app-scoped bookmark: to install the hooks in
 > ~/.claude/settings.json after the user picks that folder.
-> • Apple Events (Terminal): only to bring a terminal window to the front when
-> the user clicks its light. Optional; the app works without it.
+
+The Mac App Store build has no click-to-focus, LAN sharing or hub: scripting
+Terminal from the sandbox would need temporary-exception entitlements, which
+review often questions. Don't mention those features in the Mac listing. The
+Mac screenshots are rendered as the sandboxed build (one Mac, no LAN section).
 
 ## Microsoft Store (Partner Center)
 
@@ -157,7 +158,7 @@ changes. The generator lives in `tools/store-shots/`, where the sample data
 | # | Shot | Caption |
 |---|---|---|
 | 1 | The overlay over a desktop, 7 lights in mixed states, including a parked job | Every Claude Code terminal, at a glance |
-| 2 | Hovered: panel zoomed to 2× | Hover to zoom. Click to jump. |
+| 2 | Hovered: panel zoomed to 2× | Hover to zoom. Click to jump. (Mac: Hover to zoom in) |
 | 3 | Report tab, Graph view, Week | See where the time went |
 | 4 | Report tab, Numbers view, Week | Exact numbers for any range |
 | 5 | Settings tab | Make it yours |
