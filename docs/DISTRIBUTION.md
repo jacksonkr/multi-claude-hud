@@ -44,7 +44,8 @@ So the Mac App Store build runs in **event mode** instead (Electron sets
   light just shakes it. The notarized DMG keeps click-to-focus.
 - `ITSAppUsesNonExemptEncryption` is `false` in the store build only (set in
   `scripts/afterPack.cjs`): the LAN code with AES-256-GCM (`lib/lan.mjs`,
-  loaded only via `overlay/net.mjs`) is excluded from that package, so it has
+  loaded only via `overlay/net.mjs`) is deleted from that package by the same
+  hook (it fails the build if either file is missing or stays), so it has
   no encryption of its own. The DMG and Windows builds keep LAN encryption and
   don't carry the key.
 - `build/embedded.provisionprofile` must be world-readable (644) when building

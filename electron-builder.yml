@@ -69,15 +69,13 @@ mac:
 # and docs/DISTRIBUTION.md). Requires 3rd-Party Mac Developer certs and an
 # embedded provisioning profile, injected from secrets at build time.
 mas:
-  # The sandboxed build never loads the scan/LAN engine (net.mjs, and lan.mjs,
-  # the only code with encryption), so leave both out. These patterns are
-  # added to the top-level files list. Its Info.plist tweaks
-  # (ITSAppUsesNonExemptEncryption, no Apple Events string) are made in
-  # scripts/afterPack.cjs, because electron-builder reads extendInfo only from
-  # mac:, not mas:.
-  files:
-    - "!overlay/net.mjs"
-    - "!lib/lan.mjs"
+  # MAS-only package tweaks live in scripts/afterPack.cjs: it deletes the
+  # scan/LAN engine (overlay/net.mjs, and lib/lan.mjs, the only code with
+  # encryption), which the sandboxed build never loads, and edits Info.plist
+  # (ITSAppUsesNonExemptEncryption, no Apple Events string). A mas: files list
+  # can't do the first (its patterns are a separate copy job, and "!"-only
+  # patterns copy everything), and electron-builder reads extendInfo only
+  # from mac:.
   entitlements: build/entitlements.mas.plist
   entitlementsInherit: build/entitlements.mas.inherit.plist
   provisioningProfile: build/embedded.provisionprofile
