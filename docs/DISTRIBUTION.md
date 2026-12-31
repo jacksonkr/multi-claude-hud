@@ -153,8 +153,9 @@ Paste something like:
 > enumerate the user's own running `claude` processes to detect active sessions,
 > and (2) bring a chosen terminal window to the foreground when the user clicks
 > its status light (AttachConsole, SetForegroundWindow, UI Automation). It does
-> not modify other processes; its only network traffic is opt-in,
-> end-to-end-encrypted LAN status sharing among the user's own devices.
+> not modify other processes. Its only network traffic is optional, encrypted
+> LAN status sharing among the user's own devices, which does nothing until the
+> user sets a shared key in Settings.
 
 ---
 
