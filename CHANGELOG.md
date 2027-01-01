@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.3.0](https://github.com/jacksonkr/multi-claude-hud/compare/v1.2.0...v1.3.0) (2027-01-01)
+
+
+### Features
+
+* add a Buy Me a Coffee link to the tray, settings and README ([3f854b9](https://github.com/jacksonkr/multi-claude-hud/commit/3f854b9802c2b2104c7be2830d04cc4d07c3e4f2))
+* add a Report tab with time-in-state per terminal over 1h to a year ([c5b7029](https://github.com/jacksonkr/multi-claude-hud/commit/c5b70294d797670ef3ed2dac3cc45173b71e36c7))
+* blink a terminal's light twice before showing its new status ([ed71a0e](https://github.com/jacksonkr/multi-claude-hud/commit/ed71a0e59101baa1098ebb80a18cc3e2f8cd011e))
+* carry the local session pid through scan to the overlay ([bb0d562](https://github.com/jacksonkr/multi-claude-hud/commit/bb0d562e52b490f863cffd1889794dba91074119))
+* click a local terminal's HUD chip to focus its window ([94d5992](https://github.com/jacksonkr/multi-claude-hud/commit/94d599201382319ab4c0d283b6504eb34cd29eb5))
+* fade the title of parked background jobs to 60% ([bd4d99e](https://github.com/jacksonkr/multi-claude-hud/commit/bd4d99e90e88864f5c3ce942ebe3dd86d07e3cd6))
+* freeze the state timer during the blink, reset to 0s on reveal ([841b230](https://github.com/jacksonkr/multi-claude-hud/commit/841b2300942e08857d359bf9829b5554987006c4))
+* louder chime with two-note event cues ([faa09fe](https://github.com/jacksonkr/multi-claude-hud/commit/faa09feaa3620e7b9b74650d6fe1990f44cc4e14))
+* make status blink a hard 250ms on/off, twice ([d18d3c9](https://github.com/jacksonkr/multi-claude-hud/commit/d18d3c940139b5f6d8dbb64f13e4ad1928df2904))
+* sandbox-safe event mode and onboarding for the macOS App Store build ([9e77b91](https://github.com/jacksonkr/multi-claude-hud/commit/9e77b91e09d3d09132ccc9783852d6735d90e40e))
+* show a current-state timer on every status light ([528de95](https://github.com/jacksonkr/multi-claude-hud/commit/528de956f7020bc9fa5d919dcc67837aaa0f2f5e))
+* show a parked session's background fork as a half-size chip under its parent ([8604083](https://github.com/jacksonkr/multi-claude-hud/commit/8604083f62a756025ddce79cff25c75319c13931))
+
+
+### Bug Fixes
+
+* **build:** ship hook-report.js in the packaged app so store-build hooks can run it ([543019f](https://github.com/jacksonkr/multi-claude-hud/commit/543019fc0b06ea9bc0f7566fe71e133d4e33a681))
+* **ci:** never publish from the store build; it uploads artifacts instead ([730c479](https://github.com/jacksonkr/multi-claude-hud/commit/730c4792b261a4beed7f83aa6acd7b7c1e8448ae))
+* don't count Claude's ripgrep search server as a background task ([6cbc3e2](https://github.com/jacksonkr/multi-claude-hud/commit/6cbc3e27aef4465f7efc1b833fcdc39456838b7e))
+* find terminals that run under a separate Claude config dir (CLAUDE_CONFIG_DIR) ([0d36017](https://github.com/jacksonkr/multi-claude-hud/commit/0d3601706ddff94caf40db038e998d9b9c7a790a))
+* keep the report's "bg job" tag whole and update the Settings help text ([3a5cdaf](https://github.com/jacksonkr/multi-claude-hud/commit/3a5cdafa5360b68b8e2f82608bdf0e17d334a15e))
+* **mas:** delete the LAN engine in afterPack instead of a mas files list ([f934af0](https://github.com/jacksonkr/multi-claude-hud/commit/f934af0f4c025a36641a41d90005faf8526b6546))
+* **mas:** drop Terminal scripting from the sandboxed build and declare no custom encryption ([0095569](https://github.com/jacksonkr/multi-claude-hud/commit/0095569e0425255c6717fae81b89e4410edd0e4d))
+* **mas:** leave the LAN encryption code out of the store build and set its plist keys there only ([2a9508d](https://github.com/jacksonkr/multi-claude-hud/commit/2a9508dc1f39794e5df848e89890f6762bb8844e))
+* timestamped hook backups and drop the onboarding restart instruction ([188f335](https://github.com/jacksonkr/multi-claude-hud/commit/188f33563b4dfe32b55c1d8f3efcc0a79a736d49))
+* treat a session that parked its work to a background job as idle, not working ([9f475c7](https://github.com/jacksonkr/multi-claude-hud/commit/9f475c73e54df5ac00ca50cb04e9957281dfe45e))
+
 ## [1.2.0](https://github.com/jacksonkr/multi-claude-hud/compare/v1.1.1...v1.2.0) (2026-10-04)
 
 
