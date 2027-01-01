@@ -110,6 +110,8 @@
       .term[draggable="true"] { cursor: grab; }
       .term.dragging { opacity: 0.4; }
       .term.drop-target { border-color: var(--accent); box-shadow: 0 -2px 0 var(--accent) inset; }
+      .donate { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+      .donate:hover { color: var(--text); }
       .hint { color: var(--muted); font-size: 11px; margin-top: 8px; line-height: 1.5; }
       .empty { color: var(--muted); padding: 10px; text-align: center; }
       .legend-row { display: flex; align-items: center; gap: 10px; margin: 7px 0; font-size: 12px; }
@@ -403,6 +405,7 @@
       <div class="terminals" id="terminals"><div class="empty">No terminals reporting.</div></div>
       <div class="hint">★ pins a terminal · 👁 hides it from the overlay · <b>drag favorites to reorder</b>. Terminals with a running shell/monitor group just below favorites. Remembered by machine + name, so they persist across restarts.</div>
     </div>
+    <button type="button" class="donate" id="donate" hidden>Buy me a coffee</button>
     </section>
 
     <section id="tab-report" role="tabpanel" aria-labelledby="tabBtn-report" hidden>
@@ -1030,6 +1033,11 @@
           }
         });
       })();
+
+      window.hud.canDonate().then((ok) => {
+        document.getElementById("donate").hidden = !ok;
+      });
+      document.getElementById("donate").addEventListener("click", () => window.hud.donate());
     </script>
   </body>
 </html>

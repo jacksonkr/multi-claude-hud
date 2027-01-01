@@ -19,6 +19,7 @@ const {
   nativeImage,
   ipcMain,
   dialog,
+  shell,
 } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -36,6 +37,9 @@ let onboardingWin = null;
 // the path can be exercised off a Mac.
 const SANDBOXED = process.mas === true;
 const USE_EVENTS = SANDBOXED || process.env.CLAUDE_HUD_FORCE_EVENT === "1";
+// Apple rejects outside donation links, so the Mac App Store build has none.
+const DONATE_URL = SANDBOXED ? null : "https://buymeacoffee.com/bluernd";
+const openDonate = () => DONATE_URL && shell.openExternal(DONATE_URL);
 const EVENT_PORT = Number(process.env.CLAUDE_HUD_EVENT_PORT || 4517);
 
 // ---- Settings (persisted) -------------------------------------------------
@@ -463,6 +467,7 @@ function buildTray() {
       },
     },
     { type: "separator" },
+    ...(DONATE_URL ? [{ label: "Buy me a coffee", click: openDonate }] : []),
     { label: "Quit", click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
@@ -865,6 +870,8 @@ function openOnboarding() {
 // ---- IPC ------------------------------------------------------------------
 
 ipcMain.handle("hud:get", () => settings);
+ipcMain.handle("hud:canDonate", () => Boolean(DONATE_URL));
+ipcMain.on("hud:donate", openDonate);
 ipcMain.handle("hud:activate", (_e, pid) => activateTerminal(pid));
 ipcMain.handle("hud:activateTty", (_e, tty) =>
   new Promise((resolve) => {

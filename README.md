@@ -405,6 +405,11 @@ and [docs/STORE_LISTING.md](./docs/STORE_LISTING.md) for the listing text.
 Everything stays on your computers: no account, no analytics, nothing sent to
 any server. See the [privacy policy](./docs/PRIVACY.md).
 
+## Support
+
+Multi-Claude HUD is free. If it's useful to you, you can
+[buy me a coffee](https://buymeacoffee.com/bluernd).
+
 ## License
 
 [MIT](./LICENSE) © Jackson Rollins

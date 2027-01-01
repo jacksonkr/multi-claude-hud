@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld("hud", {
   // The overlay pushes its current terminal list up to the main process so the
   // tray's Favorites submenu and the settings window can show them.
   sendSessions: (list) => ipcRenderer.send("hud:sessions", list),
+  // Donation link: absent from the Mac App Store build (canDonate is false).
+  canDonate: () => ipcRenderer.invoke("hud:canDonate"),
+  donate: () => ipcRenderer.send("hud:donate"),
   openSettings: () => ipcRenderer.send("hud:openSettings"),
   // Dashboard: the main process asks the window to show a tab
   // ("settings" | "report") when it's opened from the tray.
